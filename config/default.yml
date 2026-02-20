@@ -1,0 +1,185 @@
+# LoadFast Default Configuration
+# This is the main configuration file for LoadFast desktop app
+# Place this file in: ~/.config/loadfast/config/default.yml (Linux/macOS)
+#                      %APPDATA%\loadfast\config\default.yml (Windows)
+
+# Basic Settings
+toggle_key: ALT+SHIFT+SPACE  # Toggle LoadFast on/off
+search_trigger: ":search"     # Trigger for search bar
+search_shortcut: CMD+SHIFT+L   # Keyboard shortcut for search
+
+# Backend settings
+backend: Inject  # Inject | Clipboard
+
+# Show icon in system tray
+show_icon: true
+
+# Enable notifications
+show_notifications: true
+
+# ========================================
+# LoadFast Cloud Sync Configuration
+# ========================================
+sync:
+  # Enable cloud synchronization with loadfast.store
+  enabled: true
+
+  # API endpoint (production)
+  api_url: "https://loadfast.store"
+
+  # Environment: production or development
+  environment: "production"
+
+  # Sync interval in seconds (default: 300 = 5 minutes)
+  sync_interval: 300
+
+  # Sync on startup
+  sync_on_startup: true
+
+  # Push changes immediately when snippet is modified locally
+  sync_on_change: true
+
+  # Conflict resolution strategy
+  # Options: server_wins | local_wins | manual
+  conflict_resolution: server_wins
+
+  # Enable offline mode (use cached snippets when offline)
+  offline_mode: true
+
+  # Optional: Custom cache database path
+  # cache_path: "~/.config/loadfast/sync_cache.db"
+
+# ========================================
+# Text Expansion Settings
+# ========================================
+
+# Paste shortcut (for clipboard backend)
+paste_shortcut: CTRL+V  # CTRL+V on Linux/Windows, CMD+V on macOS
+
+# Word separators (characters that trigger expansion)
+word_separators: [" ", ",", ".", "?", "!", "\r", "\n", "\t"]
+
+# Backspace limit for undo feature
+backspace_limit: 3
+
+# Preserve clipboard after expansion
+preserve_clipboard: true
+
+# Toggle key behavior
+# If true, toggle key toggles expansion on/off
+# If false, you need to use separate shortcuts
+toggle_key_enabled: true
+
+# Auto-restart on config change
+auto_restart: true
+
+# ========================================
+# Match Configuration
+# ========================================
+
+# Global variables available in all snippets
+global_vars:
+  - name: "author"
+    type: "static"
+    params:
+      value: "Your Name"
+
+  - name: "email"
+    type: "static"
+    params:
+      value: "your.email@example.com"
+
+# Matches/Snippets
+# Note: With sync enabled, snippets from loadfast.store will be
+# automatically loaded. Local matches defined here will still work
+# and can be used for machine-specific snippets.
+
+matches:
+  # Example: Simple text replacement
+  - trigger: ":hello"
+    replace: "Hello World!"
+
+  # Example: Multi-line replacement
+  - trigger: ":signature"
+    replace: |
+      Best regards,
+      {{author}}
+      {{email}}
+
+  # Example: Date/time variables
+  - trigger: ":date"
+    replace: "{{date}}"
+
+  - trigger: ":time"
+    replace: "{{time}}"
+
+  # Example: Clipboard integration
+  - trigger: ":clip"
+    replace: "{{clipboard}}"
+
+  # Example: Form with multiple inputs
+  - trigger: ":meeting"
+    form: |
+      Meeting Notes - {{date}}
+
+      Attendees: {{form1.attendees}}
+      Topic: {{form1.topic}}
+
+      Notes:
+      {{form1.notes}}
+    form_fields:
+      attendees:
+        multiline: false
+      topic:
+        multiline: false
+      notes:
+        multiline: true
+
+# ========================================
+# Advanced Settings
+# ========================================
+
+# Disable expansion in specific applications
+filter_apps:
+  - "1Password"
+  - "Bitwarden"
+  - "KeePass"
+
+# Enable only in specific applications (empty = all apps)
+# filter_apps_only: []
+
+# macOS: Exclude apps by bundle ID
+# filter_apps_ids:
+#   - "com.apple.Terminal"
+
+# Keyboard layout
+keyboard_layout:
+  layout: "us"  # us | uk | de | fr | etc.
+
+# Undo/Preserve clipboard timeout (ms)
+undo_backspace: true
+
+# Preserve word separators
+preserve_word_separators: false
+
+# Fast inject (Linux only - experimental)
+# evdev_modifier_delay: 10
+
+# Pre-paste delay (ms) - useful for slow applications
+# pre_paste_delay: 100
+
+# Inject delay (ms) between keystrokes
+# inject_delay: 0
+
+# Key delay (ms) for special keys
+# key_delay: 5
+
+# ========================================
+# Logging and Debugging
+# ========================================
+
+# Show debug info in logs
+# debug: false
+
+# Log level: error | warn | info | debug
+# log_level: "info"

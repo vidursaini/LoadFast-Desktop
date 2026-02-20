@@ -1,0 +1,15 @@
+[package]
+name = "loadfast-mac-utils"
+version = "0.1.0"
+authors = ["LoadFast Team"]
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+regex.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+
+[lints]
+workspace = true

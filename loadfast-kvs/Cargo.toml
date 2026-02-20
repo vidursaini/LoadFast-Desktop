@@ -1,0 +1,17 @@
+[package]
+name = "loadfast-kvs"
+version = "0.1.0"
+authors = ["LoadFast Team"]
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempdir.workspace = true
+
+[lints]
+workspace = true

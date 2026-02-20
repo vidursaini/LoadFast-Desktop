@@ -1,0 +1,13 @@
+[package]
+name = "loadfast-match"
+version = "0.1.0"
+authors = ["LoadFast Team"]
+edition = "2021"
+
+[dependencies]
+log.workspace = true
+regex.workspace = true
+unicase = "2.6.0"
+
+[lints]
+workspace = true

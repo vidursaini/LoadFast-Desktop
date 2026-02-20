@@ -1,0 +1,166 @@
+import * as Sentry from "@sentry/browser";
+
+class SentryService {
+  private static instance: SentryService | null = null;
+  private initialized = false;
+  private rateLimitTimeout: number | null = null;
+  private readonly MIN_ERROR_INTERVAL = 1000; // 1 second between error reports
+
+  private constructor() {
+    // Private constructor for singleton
+  }
+
+  static getInstance(): SentryService {
+    if (!SentryService.instance) {
+      SentryService.instance = new SentryService();
+    }
+    return SentryService.instance;
+  }
+
+  async initialize(): Promise<void> {
+    if (this.initialized) return;
+
+    try {
+      // Basic initialization first
+      Sentry.init({
+        dsn: "https://c58107e2449b1f5212b4410f0b165678@o4508620661981184.ingest.us.sentry.io/4508620678758400",
+        release: chrome.runtime.getManifest().version,
+        environment: "production",
+        enabled: !chrome.runtime.getManifest().debug,
+        autoSessionTracking: false, // Disable automatic session tracking
+        tracesSampleRate: 0.2,
+        sampleRate: 0.5,
+        maxBreadcrumbs: 50,
+        beforeSend(event, hint) {
+          // Don't send events if we're not properly initialized
+          if (!event || !event.exception) {
+            return null;
+          }
+
+          // Add additional context about the error
+          if (hint?.originalException) {
+            event.extra = {
+              ...event.extra,
+              originalError: hint.originalException.toString(),
+            };
+          }
+
+          return event;
+        },
+        initialScope: {
+          tags: {
+            extension: chrome.runtime.id,
+            manifest_version: chrome.runtime
+              .getManifest()
+              .manifest_version.toString(),
+          },
+        },
+      });
+
+      // Set extension context
+      Sentry.setContext("extension", {
+        id: chrome.runtime.id,
+        version: chrome.runtime.getManifest().version,
+        manifest_version: chrome.runtime.getManifest().manifest_version,
+      });
+
+      // Mark as initialized before starting session
+      this.initialized = true;
+
+      // Start a new session manually
+      try {
+        const session = Sentry.startSession();
+        Sentry.getCurrentHub().captureSession();
+        console.log("Sentry session started:", session);
+      } catch (e) {
+        console.warn("Non-critical: Failed to start Sentry session:", e);
+        // Continue even if session tracking fails
+      }
+    } catch (error) {
+      console.error("Failed to initialize Sentry:", error);
+      // Don't mark as initialized if the core initialization fails
+      this.initialized = false;
+      throw error;
+    }
+  }
+
+  captureError(error: Error, context?: Record<string, any>): void {
+    if (!this.initialized) {
+      console.warn("Attempted to capture error before Sentry initialization");
+      return;
+    }
+
+    // Rate limit error reporting
+    if (this.rateLimitTimeout !== null) {
+      return;
+    }
+
+    try {
+      this.rateLimitTimeout = window.setTimeout(() => {
+        this.rateLimitTimeout = null;
+      }, this.MIN_ERROR_INTERVAL);
+
+      Sentry.withScope((scope) => {
+        if (context) {
+          scope.setExtras(context);
+        }
+        Sentry.captureException(error);
+      });
+    } catch (e) {
+      console.error("Failed to capture error in Sentry:", e);
+    }
+  }
+
+  captureMessage(message: string, level: Sentry.SeverityLevel = "info"): void {
+    if (!this.initialized) return;
+
+    try {
+      Sentry.captureMessage(message, level);
+    } catch (e) {
+      console.error("Failed to capture message in Sentry:", e);
+    }
+  }
+
+  setUser(user: { id: string; email?: string; username?: string }): void {
+    if (!this.initialized) return;
+
+    try {
+      Sentry.setUser(user);
+    } catch (e) {
+      console.error("Failed to set Sentry user:", e);
+    }
+  }
+
+  clearUser(): void {
+    if (!this.initialized) return;
+
+    try {
+      Sentry.setUser(null);
+    } catch (e) {
+      console.error("Failed to clear Sentry user:", e);
+    }
+  }
+
+  captureException(error: Error | unknown): void {
+    if (!this.initialized) {
+      console.warn(
+        "Attempted to capture exception before Sentry initialization"
+      );
+      return;
+    }
+
+    try {
+      Sentry.captureException(error);
+    } catch (e) {
+      console.error("Failed to capture exception in Sentry:", e);
+    }
+  }
+}
+
+// Export singleton instance
+export const sentryService = SentryService.getInstance();
+
+// Initialize Sentry as early as possible
+document.addEventListener("DOMContentLoaded", () => {
+  sentryService.initialize().catch(console.error);
+});
