@@ -51,6 +51,9 @@ export interface PlatformAdapter {
     isSubscribed?: boolean;
     subscriptionStatus?: string | null;
     subscriptionPeriodEnd?: string | null;
+    isTrialing?: boolean;
+    trialEndsAt?: string | null;
+    billingStartsAt?: string | null;
     entitlementReason?: string | null;
   }>;
   openUrl(url: string): Promise<void>;
@@ -100,6 +103,9 @@ export class TauriAdapter implements PlatformAdapter {
     isSubscribed?: boolean;
     subscriptionStatus?: string | null;
     subscriptionPeriodEnd?: string | null;
+    isTrialing?: boolean;
+    trialEndsAt?: string | null;
+    billingStartsAt?: string | null;
     entitlementReason?: string | null;
   }> {
     return invoke("verify_token", { token });

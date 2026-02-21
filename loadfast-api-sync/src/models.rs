@@ -76,6 +76,15 @@ pub struct TokenVerifyResponse {
     #[serde(rename = "subscriptionPeriodEnd")]
     pub subscription_period_end: Option<DateTime<Utc>>,
 
+    #[serde(rename = "isTrialing")]
+    pub is_trialing: Option<bool>,
+
+    #[serde(rename = "trialEndsAt")]
+    pub trial_ends_at: Option<DateTime<Utc>>,
+
+    #[serde(rename = "billingStartsAt")]
+    pub billing_starts_at: Option<DateTime<Utc>>,
+
     #[serde(rename = "entitlementReason")]
     pub entitlement_reason: Option<String>,
 }

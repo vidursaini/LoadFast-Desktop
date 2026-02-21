@@ -13,6 +13,9 @@ export interface AuthState {
   isSubscribed?: boolean;
   subscriptionStatus?: string | null;
   subscriptionPeriodEnd?: string | null;
+  isTrialing?: boolean;
+  trialEndsAt?: string | null;
+  billingStartsAt?: string | null;
   entitlementReason?: string | null;
   lastEntitlementCheckAt?: number | null;
 }
@@ -58,6 +61,9 @@ export async function verifyToken(token: string): Promise<boolean> {
         isSubscribed: !!data.isSubscribed,
         subscriptionStatus: data.subscriptionStatus ?? null,
         subscriptionPeriodEnd: data.subscriptionPeriodEnd ?? null,
+        isTrialing: !!data.isTrialing,
+        trialEndsAt: data.trialEndsAt ?? null,
+        billingStartsAt: data.billingStartsAt ?? null,
         entitlementReason: data.entitlementReason ?? null,
         lastEntitlementCheckAt: Date.now(),
       });
@@ -160,6 +166,9 @@ export async function getAuthState(): Promise<AuthState> {
       isSubscribed: cached.isSubscribed === true,
       subscriptionStatus: cached.subscriptionStatus ?? null,
       subscriptionPeriodEnd: cached.subscriptionPeriodEnd ?? null,
+      isTrialing: cached.isTrialing === true,
+      trialEndsAt: cached.trialEndsAt ?? null,
+      billingStartsAt: cached.billingStartsAt ?? null,
       entitlementReason: cached.entitlementReason ?? null,
       lastEntitlementCheckAt: cached.lastEntitlementCheckAt ?? null,
     };

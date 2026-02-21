@@ -478,6 +478,11 @@ export default function TextExpander() {
   const addModalRef = useRef<HTMLDivElement>(null);
   const editModalRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const hasAccessRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    hasAccessRef.current = hasAccess;
+  }, [hasAccess]);
 
   // Check if we're in search mode on mount
   useEffect(() => {
@@ -577,6 +582,38 @@ export default function TextExpander() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    const intervalId = setInterval(async () => {
+      try {
+        const authState = await getAuthState();
+        if (!authState.token) return;
+
+        await verifyToken(authState.token);
+        const refreshed = await getAuthState();
+        const nextHasAccess = !!refreshed.hasAccess;
+        const wasEntitled = hasAccessRef.current;
+
+        setIsAuthenticated(refreshed.isAuthenticated);
+        setHasAccess(nextHasAccess);
+
+        if (wasEntitled && !nextHasAccess) {
+          setIsAddingSnippet(false);
+          setIsEditingSnippet(false);
+          toast({
+            title: "Subscription required",
+            description: "Your access changed. Choose a plan to continue.",
+            variant: "destructive",
+          });
+          adapter.openUrl(`${config.baseUrl}/dashboard`);
+        }
+      } catch (error) {
+        console.error("[LoadFast] Periodic entitlement verification failed:", error);
+      }
+    }, 60 * 1000);
+
+    return () => clearInterval(intervalId);
+  }, [toast]);
 
 
 

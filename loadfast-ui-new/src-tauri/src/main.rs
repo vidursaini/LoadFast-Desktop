@@ -437,6 +437,12 @@ struct TokenVerifyResponse {
     subscription_status: Option<String>,
     #[serde(rename = "subscriptionPeriodEnd")]
     subscription_period_end: Option<String>,
+    #[serde(rename = "isTrialing")]
+    is_trialing: Option<bool>,
+    #[serde(rename = "trialEndsAt")]
+    trial_ends_at: Option<String>,
+    #[serde(rename = "billingStartsAt")]
+    billing_starts_at: Option<String>,
     #[serde(rename = "entitlementReason")]
     entitlement_reason: Option<String>,
 }
