@@ -11,13 +11,26 @@ $TARGET_DIR = "target/windows/resources"
 function Main {
     if ([string]::IsNullOrEmpty($env:EXEC_PATH)) {
         Write-Output "EXEC_PATH is a required environment variable for this script`n"
-        Write-Output 'Please do $env:EXEC_PATH = ".\target\release\espanso.exe" for release'
-        Write-Output 'or $env:EXEC_PATH = ".\target\debug\espanso.exe" for debug mode'
+        Write-Output 'Please do $env:EXEC_PATH = ".\target\release\loadfast.exe" for release'
+        Write-Output 'or $env:EXEC_PATH = ".\target\debug\loadfast.exe" for debug mode'
+        exit 1
+    }
+
+    if ([string]::IsNullOrEmpty($env:UI_EXEC_PATH)) {
+        Write-Output "UI_EXEC_PATH is a required environment variable for this script`n"
+        Write-Output 'Please do $env:UI_EXEC_PATH = ".\loadfast-ui-new\src-tauri\target\release\LoadFastUI.exe" for release'
+        Write-Output 'or $env:UI_EXEC_PATH = ".\loadfast-ui-new\src-tauri\target\debug\LoadFastUI.exe" for debug mode'
+        exit 1
     }
 
     $EXEC_PATH = Test-Path -Path $env:EXEC_PATH
     if (!$EXEC_PATH) {
         Write-Error "Could not find executable $env:EXEC_PATH`n"
+    }
+
+    $UI_EXEC_PATH = Test-Path -Path $env:UI_EXEC_PATH
+    if (!$UI_EXEC_PATH) {
+        Write-Error "Could not find UI executable $env:UI_EXEC_PATH`n"
     }
 
     # Find vcruntime140_1.dll
@@ -42,11 +55,12 @@ function Main {
 
     Get-ChildItem -Path $tooldir -Filter "*.dll" | Copy-Item -Destination $TARGET_DIR
 
-    Copy-Item -Path $env:EXEC_PATH -Destination "$TARGET_DIR/espansod.exe"
+    Copy-Item -Path $env:EXEC_PATH -Destination "$TARGET_DIR/loadfast.exe"
+    Copy-Item -Path $env:UI_EXEC_PATH -Destination "$TARGET_DIR/LoadFastUI.exe"
 
     # Create the command helper script
-    $commandContent = '@"%~dp0espansod.exe" %*'
-    $commandContent | Out-File "$TARGET_DIR/espanso.cmd" -Encoding ASCII
+    $commandContent = '@"%~dp0loadfast.exe" %*'
+    $commandContent | Out-File "$TARGET_DIR/loadfast.cmd" -Encoding ASCII
 
     Write-Output "Build Windows Resources Done!"
 }

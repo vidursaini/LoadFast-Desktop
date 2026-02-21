@@ -1,0 +1,50 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Build daemon (loadfast)
+        run: cargo build -p loadfast --release
+
+      - name: Build Tauri UI (LoadFastUI)
+        run: cargo build --manifest-path loadfast-ui-new/src-tauri/Cargo.toml --release
+
+      - name: Build Windows resources bundle
+        env:
+          EXEC_PATH: .\\target\\release\\loadfast.exe
+          UI_EXEC_PATH: .\\loadfast-ui-new\\src-tauri\\target\\release\\LoadFastUI.exe
+        run: ./scripts/build_windows_resources.ps1
+
+      - name: Build Windows portable zip
+        run: ./scripts/build_windows_portable.ps1
+
+      - name: Build Windows installer (.exe)
+        run: ./scripts/build_windows_installer.ps1
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LoadFast-Windows-Installer
+          path: target/windows/LoadFast-Win-Installer-x86_64.exe
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LoadFast-Windows-Portable
+          path: target/windows/LoadFast-Win-Portable-x86_64.zip

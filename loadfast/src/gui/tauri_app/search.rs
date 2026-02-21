@@ -7,6 +7,7 @@
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -15,6 +16,15 @@ use crate::gui::{SearchItem, SearchUI};
 
 const UI_BIN_PRIMARY: &str = "LoadFastUI";
 const UI_BIN_LEGACY: &str = "desktoploadfast-ui-new";
+
+#[cfg(target_os = "windows")]
+const UI_BIN_PRIMARY_OS: &str = "LoadFastUI.exe";
+#[cfg(target_os = "windows")]
+const UI_BIN_LEGACY_OS: &str = "desktoploadfast-ui-new.exe";
+#[cfg(not(target_os = "windows"))]
+const UI_BIN_PRIMARY_OS: &str = UI_BIN_PRIMARY;
+#[cfg(not(target_os = "windows"))]
+const UI_BIN_LEGACY_OS: &str = UI_BIN_LEGACY;
 
 /// Search request written to file for Tauri app to read
 #[derive(Debug, Serialize)]
@@ -63,44 +73,54 @@ impl TauriSearchUI {
     }
 
     fn find_tauri_app() -> PathBuf {
-        // Try common locations for the Tauri app
-        let possible_paths = [
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap_or(&PathBuf::from("."))
+            .to_path_buf();
+
+        #[allow(unused_mut)]
+        let mut possible_paths: Vec<PathBuf> = vec![
             // Installed macOS app bundle (unified build)
             PathBuf::from("/Applications/LoadFast.app/Contents/MacOS/LoadFastUI"),
             // Legacy installed macOS app bundle
             PathBuf::from("/Applications/LoadFast.app/Contents/MacOS/desktoploadfast-ui-new"),
             // Development build
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap_or(&PathBuf::from("."))
-                .join("target/debug/LoadFastUI"),
+            repo_root.join(format!("target/debug/{}", UI_BIN_PRIMARY_OS)),
             // Development build (legacy)
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap_or(&PathBuf::from("."))
-                .join("target/debug/desktoploadfast-ui-new"),
+            repo_root.join(format!("target/debug/{}", UI_BIN_LEGACY_OS)),
             // Release build in same directory structure (unified)
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap_or(&PathBuf::from("."))
-                .join("target/release/LoadFastUI"),
-            // Release build in same directory structure
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap_or(&PathBuf::from("."))
-                .join("target/release/desktoploadfast-ui-new"),
-            // Linux/Windows installed location
+            repo_root.join(format!("target/release/{}", UI_BIN_PRIMARY_OS)),
+            // Release build in same directory structure (legacy)
+            repo_root.join(format!("target/release/{}", UI_BIN_LEGACY_OS)),
+            // Linux installed location
             PathBuf::from("/usr/local/bin/loadfast-ui"),
             // Relative to current executable
-            std::env::current_exe()
+            env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(|p| p.join(UI_BIN_PRIMARY)))
+                .and_then(|p| p.parent().map(|p| p.join(UI_BIN_PRIMARY_OS)))
                 .unwrap_or_default(),
-            std::env::current_exe()
+            env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(|p| p.join(UI_BIN_LEGACY)))
+                .and_then(|p| p.parent().map(|p| p.join(UI_BIN_LEGACY_OS)))
                 .unwrap_or_default(),
         ];
+
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
+                // Tauri bundle commonly installs under %LOCALAPPDATA%\\LoadFast
+                possible_paths.push(
+                    PathBuf::from(&local_app_data)
+                        .join("LoadFast")
+                        .join("LoadFastUI.exe"),
+                );
+                possible_paths.push(
+                    PathBuf::from(local_app_data)
+                        .join("LoadFast")
+                        .join("desktoploadfast-ui-new.exe"),
+                );
+            }
+        }
 
         for path in &possible_paths {
             if path.exists() {
@@ -114,7 +134,7 @@ impl TauriSearchUI {
             "[TauriSearchUI] Tauri app not found in expected locations, assuming '{}' is in PATH",
             UI_BIN_PRIMARY
         );
-        PathBuf::from(UI_BIN_PRIMARY)
+        PathBuf::from(UI_BIN_PRIMARY_OS)
     }
 
     fn request_file_path(&self) -> PathBuf {
@@ -191,38 +211,13 @@ impl SearchUI for TauriSearchUI {
         log::info!("[TauriSearchUI] Binary path: {:?}", self.tauri_app_path);
 
         // Check if the Tauri UI binary is already running.
-        let is_running = [UI_BIN_PRIMARY, UI_BIN_LEGACY].iter().any(|name| {
-            Command::new("pgrep")
-                .arg("-x")
-                .arg(name)
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false)
-        });
+        let is_running = [UI_BIN_PRIMARY, UI_BIN_LEGACY]
+            .iter()
+            .any(|name| is_process_running(name));
 
         if is_running {
-            // App is already running - activate/focus it using System Events
-            // (System Events works with process names, unlike "tell application" which needs app names).
             log::info!("[TauriSearchUI] App already running, activating...");
-            let activate_script = format!(
-                "tell application \"System Events\"\n\
-                 if exists (first process whose name is \"{primary}\") then\n\
-                   set frontmost of (first process whose name is \"{primary}\") to true\n\
-                 else if exists (first process whose name is \"{legacy}\") then\n\
-                   set frontmost of (first process whose name is \"{legacy}\") to true\n\
-                 end if\n\
-                 end tell",
-                primary = UI_BIN_PRIMARY,
-                legacy = UI_BIN_LEGACY
-            );
-            match Command::new("osascript")
-                .arg("-e")
-                .arg(activate_script)
-                .spawn()
-            {
-                Ok(_) => log::info!("[TauriSearchUI] Activated existing instance"),
-                Err(e) => log::error!("[TauriSearchUI] Failed to activate: {}", e),
-            }
+            activate_existing_instance();
         } else {
             // App not running - launch a new instance
             log::info!("[TauriSearchUI] App not running, launching...");
@@ -241,4 +236,81 @@ impl Default for TauriSearchUI {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[cfg(target_os = "windows")]
+fn is_process_running(process_name: &str) -> bool {
+    Command::new("tasklist")
+        .args(["/FI", &format!("IMAGENAME eq {}.exe", process_name)])
+        .output()
+        .map(|o| {
+            if !o.status.success() {
+                return false;
+            }
+            let output = String::from_utf8_lossy(&o.stdout).to_ascii_lowercase();
+            output.contains(&format!("{}.exe", process_name.to_ascii_lowercase()))
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_process_running(process_name: &str) -> bool {
+    Command::new("pgrep")
+        .arg("-x")
+        .arg(process_name)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn activate_existing_instance() {
+    let activate_script = format!(
+        "tell application \"System Events\"\n\
+         if exists (first process whose name is \"{primary}\") then\n\
+           set frontmost of (first process whose name is \"{primary}\") to true\n\
+         else if exists (first process whose name is \"{legacy}\") then\n\
+           set frontmost of (first process whose name is \"{legacy}\") to true\n\
+         end if\n\
+         end tell",
+        primary = UI_BIN_PRIMARY,
+        legacy = UI_BIN_LEGACY
+    );
+    match Command::new("osascript")
+        .arg("-e")
+        .arg(activate_script)
+        .spawn()
+    {
+        Ok(_) => log::info!("[TauriSearchUI] Activated existing instance"),
+        Err(e) => log::error!("[TauriSearchUI] Failed to activate: {}", e),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn activate_existing_instance() {
+    // Best-effort foreground activation for already running UI.
+    // AppActivate matches by window title.
+    let ps_script =
+        "try { (New-Object -ComObject WScript.Shell).AppActivate('LoadFast') | Out-Null } catch {}";
+    match Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            ps_script,
+        ])
+        .spawn()
+    {
+        Ok(_) => log::info!("[TauriSearchUI] Activated existing instance"),
+        Err(e) => log::warn!(
+            "[TauriSearchUI] Failed to activate existing instance: {}",
+            e
+        ),
+    }
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+fn activate_existing_instance() {
+    // No-op on Linux; launching a new process is typically acceptable.
 }
