@@ -1,15 +1,18 @@
 import { adapter, Snippet } from "./adapter";
-import { requireEntitledForWrite } from "./auth";
+import { refreshEntitlementSnapshot, requireEntitledForWrite } from "./auth";
 import { EntitlementRequiredError } from "./entitlement";
 
 // Cache key for localStorage
 const SNIPPETS_CACHE_KEY = "loadfast_snippets_cache";
 
-const normalizeWriteError = (error: unknown): never => {
+const normalizeWriteError = async (error: unknown): Promise<never> => {
   const message =
     error instanceof Error ? error.message : String(error ?? "Unknown error");
   if (message.includes("HTTP error 402") || message.includes("ENTITLEMENT_REQUIRED")) {
-    throw new EntitlementRequiredError("NOT_ENTITLED");
+    const snapshot = await refreshEntitlementSnapshot();
+    throw new EntitlementRequiredError(
+      snapshot?.entitlementReason || "NOT_ENTITLED"
+    );
   }
   throw (error instanceof Error ? error : new Error(message));
 };
@@ -96,10 +99,15 @@ export const snippetService = {
         id: "",
         ...snippetData,
       };
-      const serverSnippet = await adapter.createSnippetOnServer(
-        draftSnippet,
-        authState.token!
-      ).catch((error) => normalizeWriteError(error));
+      let serverSnippet: Snippet;
+      try {
+        serverSnippet = await adapter.createSnippetOnServer(
+          draftSnippet,
+          authState.token!
+        );
+      } catch (error) {
+        await normalizeWriteError(error);
+      }
       const localSnippet = await adapter.createSnippet({
         ...snippetData,
         trigger: serverSnippet.trigger,
@@ -127,9 +135,11 @@ export const snippetService = {
   async updateSnippet(snippet: Snippet): Promise<Snippet> {
     try {
       const authState = await requireEntitledForWrite();
-      await adapter
-        .updateSnippetOnServer(snippet, authState.token!)
-        .catch((error) => normalizeWriteError(error));
+      try {
+        await adapter.updateSnippetOnServer(snippet, authState.token!);
+      } catch (error) {
+        await normalizeWriteError(error);
+      }
       const localSnippet = await adapter.updateSnippet(snippet);
       console.log("[LoadFast] Updated snippet via server+local:", localSnippet.id);
 
@@ -148,9 +158,11 @@ export const snippetService = {
   async deleteSnippet(id: string): Promise<void> {
     try {
       const authState = await requireEntitledForWrite();
-      await adapter
-        .deleteSnippetOnServer(id, authState.token!)
-        .catch((error) => normalizeWriteError(error));
+      try {
+        await adapter.deleteSnippetOnServer(id, authState.token!);
+      } catch (error) {
+        await normalizeWriteError(error);
+      }
       await adapter.deleteSnippet(id);
       console.log("[LoadFast] Deleted snippet via server+local:", id);
 

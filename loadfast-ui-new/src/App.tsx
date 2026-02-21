@@ -703,6 +703,18 @@ export default function TextExpander() {
     openUpgradeFlow();
   };
 
+  const handleOpenCategoryManager = () => {
+    if (!isAuthenticated) {
+      adapter.openUrl(`${config.baseUrl}/#pricing`);
+      return;
+    }
+    if (!hasAccess) {
+      handleWriteAccessBlocked();
+      return;
+    }
+    setShowCategoryManager(true);
+  };
+
   const handleAddSnippet = async () => {
     try {
       if (isDuplicateTrigger(newSnippet.trigger, snippets)) {
@@ -993,12 +1005,16 @@ export default function TextExpander() {
                 variant="outline"
                 size="icon"
                 className="ml-2"
-                onClick={() => setShowCategoryManager(true)}
+                onClick={handleOpenCategoryManager}
               >
                 <Tag className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Manage Categories</TooltipContent>
+            <TooltipContent>
+              {isAuthenticated && hasAccess
+                ? "Manage Categories"
+                : "Subscribe to manage categories"}
+            </TooltipContent>
           </Tooltip>
         </TooltipProvider>
         <ButtonAccount

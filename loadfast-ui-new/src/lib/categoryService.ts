@@ -1,5 +1,5 @@
 import { config } from "../config";
-import { getAuthState } from "./auth";
+import { getAuthState, refreshEntitlementSnapshot } from "./auth";
 import { adapter } from "./adapter";
 import type { Category } from "../types.d";
 import { requireEntitledForWrite } from "./auth";
@@ -43,11 +43,14 @@ const convertToExtensionFormat = (category: any): Category => {
 };
 
 export const categoryService = {
-  throwIfEntitlementError(error: unknown): never {
+  async throwIfEntitlementError(error: unknown): Promise<never> {
     const message =
       error instanceof Error ? error.message : String(error ?? "Unknown error");
     if (message.includes("HTTP error 402") || message.includes("ENTITLEMENT_REQUIRED")) {
-      throw new EntitlementRequiredError("NOT_ENTITLED");
+      const snapshot = await refreshEntitlementSnapshot();
+      throw new EntitlementRequiredError(
+        snapshot?.entitlementReason || "NOT_ENTITLED"
+      );
     }
     throw (error instanceof Error ? error : new Error(message));
   },
@@ -106,9 +109,15 @@ export const categoryService = {
   }): Promise<Category> {
     const authState = await requireEntitledForWrite();
     console.log("[LoadFast] Creating category via adapter...");
-    const serverCategory = await adapter
-      .createCategoryOnServer(categoryData, authState.token!)
-      .catch((error) => this.throwIfEntitlementError(error));
+    let serverCategory: Category;
+    try {
+      serverCategory = await adapter.createCategoryOnServer(
+        categoryData,
+        authState.token!
+      );
+    } catch (error) {
+      await this.throwIfEntitlementError(error);
+    }
 
     // Convert from adapter format to extension format
     const newCategory = convertToExtensionFormat({
@@ -133,13 +142,20 @@ export const categoryService = {
   ): Promise<Category> {
     const authState = await requireEntitledForWrite();
     console.log("[LoadFast] Updating category via adapter:", id);
-    const serverCategory = await adapter
-      .updateCategoryOnServer(id, {
-        name: categoryData.name || "",
-        icon: categoryData.icon,
-        color: categoryData.color,
-      }, authState.token!)
-      .catch((error) => this.throwIfEntitlementError(error));
+    let serverCategory: Category;
+    try {
+      serverCategory = await adapter.updateCategoryOnServer(
+        id,
+        {
+          name: categoryData.name || "",
+          icon: categoryData.icon,
+          color: categoryData.color,
+        },
+        authState.token!
+      );
+    } catch (error) {
+      await this.throwIfEntitlementError(error);
+    }
 
     // Convert from adapter format to extension format
     const updatedCategory = convertToExtensionFormat({
@@ -164,9 +180,12 @@ export const categoryService = {
   async deleteCategory(id: string): Promise<{ movedSnippets: number; message: string }> {
     const authState = await requireEntitledForWrite();
     console.log("[LoadFast] Deleting category via adapter:", id);
-    const result = await adapter
-      .deleteCategoryOnServer(id, authState.token!)
-      .catch((error) => this.throwIfEntitlementError(error));
+    let result: { movedSnippets: number; message: string };
+    try {
+      result = await adapter.deleteCategoryOnServer(id, authState.token!);
+    } catch (error) {
+      await this.throwIfEntitlementError(error);
+    }
 
     // Update local storage
     const categories = await this.getLocalCategories();
@@ -190,9 +209,15 @@ export const categoryService = {
   ): Promise<Category[]> {
     const authState = await requireEntitledForWrite();
     console.log("[LoadFast] Reordering categories via adapter...");
-    const serverCategories = await adapter
-      .reorderCategoriesOnServer(categoryOrders, authState.token!)
-      .catch((error) => this.throwIfEntitlementError(error));
+    let serverCategories: Category[];
+    try {
+      serverCategories = await adapter.reorderCategoriesOnServer(
+        categoryOrders,
+        authState.token!
+      );
+    } catch (error) {
+      await this.throwIfEntitlementError(error);
+    }
 
     // Convert from adapter format to extension format
     const categories = serverCategories.map((cat: any) => convertToExtensionFormat({
