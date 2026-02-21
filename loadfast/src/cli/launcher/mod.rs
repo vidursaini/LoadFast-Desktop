@@ -22,9 +22,11 @@ use crate::{
     exit_code::{
         LAUNCHER_ALREADY_RUNNING, LAUNCHER_CONFIG_DIR_POPULATION_FAILURE, LAUNCHER_SUCCESS,
     },
+    ipc::{create_ipc_client_to_worker, IPCEvent},
     lock::acquire_daemon_lock,
 };
 use log::error;
+use loadfast_ipc::IPCClient;
 
 use super::{CliModule, CliModuleArgs};
 
@@ -54,6 +56,12 @@ fn launcher_main(args: CliModuleArgs) -> i32 {
     // If espanso is already running, show a warning
     let lock_file = acquire_daemon_lock(&paths.runtime);
     if lock_file.is_none() {
+        // LoadFast is already running in the background. Treat app re-launch as
+        // "open search/settings UI" instead of only showing an already-running prompt.
+        if let Ok(mut worker_ipc) = create_ipc_client_to_worker(&paths.runtime) {
+            let _ = worker_ipc.send_async(IPCEvent::OpenSearchBar);
+            return LAUNCHER_SUCCESS;
+        }
         util::show_already_running_warning().expect("unable to show already running warning");
         return LAUNCHER_ALREADY_RUNNING;
     }

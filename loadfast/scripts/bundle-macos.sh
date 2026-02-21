@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BUILD_DIR="$DESKTOP_DIR/target/release"
 BUNDLE_DIR="$BUILD_DIR/bundle/LoadFast.app"
+DMG_STAGING_DIR="$BUILD_DIR/bundle/dmg-staging"
 
 echo "=== LoadFast macOS Bundle Script ==="
 echo "Desktop dir: $DESKTOP_DIR"
@@ -43,14 +44,14 @@ cp "$BUILD_DIR/loadfast" "$BUNDLE_DIR/Contents/MacOS/"
 
 # Copy the Tauri UI binary
 echo "Copying Tauri UI binary..."
-TAURI_APP="$DESKTOP_DIR/loadfast-ui-new/src-tauri/target/release/bundle/macos/LoadFast.app"
+TAURI_APP="$DESKTOP_DIR/target/release/bundle/macos/LoadFast.app"
 if [ -d "$TAURI_APP" ]; then
     # Extract the binary from Tauri's bundle
     cp "$TAURI_APP/Contents/MacOS/"* "$BUNDLE_DIR/Contents/MacOS/LoadFastUI" 2>/dev/null || \
-    cp "$DESKTOP_DIR/loadfast-ui-new/src-tauri/target/release/desktoploadfast-ui-new" "$BUNDLE_DIR/Contents/MacOS/LoadFastUI"
+    cp "$DESKTOP_DIR/target/release/desktoploadfast-ui-new" "$BUNDLE_DIR/Contents/MacOS/LoadFastUI"
 else
     # Fallback: use the release binary directly
-    cp "$DESKTOP_DIR/loadfast-ui-new/src-tauri/target/release/desktoploadfast-ui-new" "$BUNDLE_DIR/Contents/MacOS/LoadFastUI"
+    cp "$DESKTOP_DIR/target/release/desktoploadfast-ui-new" "$BUNDLE_DIR/Contents/MacOS/LoadFastUI"
 fi
 
 # Copy Info.plist
@@ -84,8 +85,31 @@ echo ""
 if command -v hdiutil &> /dev/null; then
     echo "=== Step 4: Creating DMG ==="
     DMG_PATH="$BUILD_DIR/LoadFast.dmg"
+    TAURI_DMG_SCRIPT="$BUILD_DIR/bundle/dmg/bundle_dmg.sh"
+    DMG_BACKGROUND="$DESKTOP_DIR/loadfast-ui-new/src-tauri/dmg-background.png"
     rm -f "$DMG_PATH"
-    hdiutil create -volname "LoadFast" -srcfolder "$BUNDLE_DIR" -ov -format UDZO "$DMG_PATH"
+
+    # Create staging folder for DMG contents.
+    rm -rf "$DMG_STAGING_DIR"
+    mkdir -p "$DMG_STAGING_DIR"
+    cp -R "$BUNDLE_DIR" "$DMG_STAGING_DIR/LoadFast.app"
+
+    if [ -x "$TAURI_DMG_SCRIPT" ] && [ -f "$DMG_BACKGROUND" ]; then
+        # Use Tauri's create-dmg wrapper to get the polished Finder installer.
+        # Do not pre-create an Applications symlink here; bundle_dmg.sh creates it.
+        "$TAURI_DMG_SCRIPT" \
+            --volname "LoadFast" \
+            --background "$DMG_BACKGROUND" \
+            --window-size 660 400 \
+            --icon-size 128 \
+            --icon "LoadFast.app" 180 170 \
+            --app-drop-link 480 170 \
+            "$DMG_PATH" "$DMG_STAGING_DIR"
+    else
+        # Fallback plain DMG if helper/background are unavailable.
+        ln -s /Applications "$DMG_STAGING_DIR/Applications"
+        hdiutil create -volname "LoadFast" -srcfolder "$DMG_STAGING_DIR" -ov -format UDZO -fs HFS+ "$DMG_PATH"
+    fi
     echo "DMG created: $DMG_PATH"
 fi
 

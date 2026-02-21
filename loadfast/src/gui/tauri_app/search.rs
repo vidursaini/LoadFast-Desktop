@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::Duration;
 
 use crate::gui::{SearchItem, SearchUI};
+
+const UI_BIN_PRIMARY: &str = "LoadFastUI";
+const UI_BIN_LEGACY: &str = "desktoploadfast-ui-new";
 
 /// Search request written to file for Tauri app to read
 #[derive(Debug, Serialize)]
@@ -63,24 +65,40 @@ impl TauriSearchUI {
     fn find_tauri_app() -> PathBuf {
         // Try common locations for the Tauri app
         let possible_paths = [
+            // Installed macOS app bundle (unified build)
+            PathBuf::from("/Applications/LoadFast.app/Contents/MacOS/LoadFastUI"),
+            // Legacy installed macOS app bundle
+            PathBuf::from("/Applications/LoadFast.app/Contents/MacOS/desktoploadfast-ui-new"),
             // Development build
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .parent()
                 .unwrap_or(&PathBuf::from("."))
-                .join("loadfast-ui-new/src-tauri/target/debug/desktoploadfast-ui-new"),
+                .join("target/debug/LoadFastUI"),
+            // Development build (legacy)
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap_or(&PathBuf::from("."))
+                .join("target/debug/desktoploadfast-ui-new"),
+            // Release build in same directory structure (unified)
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap_or(&PathBuf::from("."))
+                .join("target/release/LoadFastUI"),
             // Release build in same directory structure
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .parent()
                 .unwrap_or(&PathBuf::from("."))
-                .join("loadfast-ui-new/src-tauri/target/release/desktoploadfast-ui-new"),
-            // macOS app bundle
-            PathBuf::from("/Applications/LoadFast.app/Contents/MacOS/desktoploadfast-ui-new"),
+                .join("target/release/desktoploadfast-ui-new"),
             // Linux/Windows installed location
             PathBuf::from("/usr/local/bin/loadfast-ui"),
             // Relative to current executable
             std::env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(|p| p.join("desktoploadfast-ui-new")))
+                .and_then(|p| p.parent().map(|p| p.join(UI_BIN_PRIMARY)))
+                .unwrap_or_default(),
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|p| p.join(UI_BIN_LEGACY)))
                 .unwrap_or_default(),
         ];
 
@@ -91,9 +109,12 @@ impl TauriSearchUI {
             }
         }
 
-        // Fallback - assume it's in PATH
-        log::warn!("[TauriSearchUI] Tauri app not found in expected locations, assuming 'desktoploadfast-ui-new' is in PATH");
-        PathBuf::from("desktoploadfast-ui-new")
+        // Fallback - assume unified binary is in PATH
+        log::warn!(
+            "[TauriSearchUI] Tauri app not found in expected locations, assuming '{}' is in PATH",
+            UI_BIN_PRIMARY
+        );
+        PathBuf::from(UI_BIN_PRIMARY)
     }
 
     fn request_file_path(&self) -> PathBuf {
@@ -169,21 +190,34 @@ impl SearchUI for TauriSearchUI {
         log::info!("[TauriSearchUI] Opening/focusing Tauri app");
         log::info!("[TauriSearchUI] Binary path: {:?}", self.tauri_app_path);
 
-        // Check if the app is already running using pgrep
-        let is_running = Command::new("pgrep")
-            .arg("-x")
-            .arg("desktoploadfast-ui-new")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
+        // Check if the Tauri UI binary is already running.
+        let is_running = [UI_BIN_PRIMARY, UI_BIN_LEGACY].iter().any(|name| {
+            Command::new("pgrep")
+                .arg("-x")
+                .arg(name)
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false)
+        });
 
         if is_running {
             // App is already running - activate/focus it using System Events
-            // (System Events works with process names, unlike "tell application" which needs app names)
+            // (System Events works with process names, unlike "tell application" which needs app names).
             log::info!("[TauriSearchUI] App already running, activating...");
+            let activate_script = format!(
+                "tell application \"System Events\"\n\
+                 if exists (first process whose name is \"{primary}\") then\n\
+                   set frontmost of (first process whose name is \"{primary}\") to true\n\
+                 else if exists (first process whose name is \"{legacy}\") then\n\
+                   set frontmost of (first process whose name is \"{legacy}\") to true\n\
+                 end if\n\
+                 end tell",
+                primary = UI_BIN_PRIMARY,
+                legacy = UI_BIN_LEGACY
+            );
             match Command::new("osascript")
                 .arg("-e")
-                .arg("tell application \"System Events\" to set frontmost of (first process whose name is \"desktoploadfast-ui-new\") to true")
+                .arg(activate_script)
                 .spawn()
             {
                 Ok(_) => log::info!("[TauriSearchUI] Activated existing instance"),
@@ -193,7 +227,7 @@ impl SearchUI for TauriSearchUI {
             // App not running - launch a new instance
             log::info!("[TauriSearchUI] App not running, launching...");
             match Command::new(&self.tauri_app_path).spawn() {
-                Ok(_) => log::info!("[TauriSearchUI] Tauri app launched"),
+                Ok(_) => log::info!("[TauriSearchUI] Tauri app launched via binary"),
                 Err(e) => log::error!("[TauriSearchUI] Failed to launch Tauri app: {}", e),
             }
         }
