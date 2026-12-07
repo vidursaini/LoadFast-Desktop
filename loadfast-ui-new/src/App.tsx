@@ -7,7 +7,9 @@ import {
   Search,
   Settings,
   Tag,
-  ExternalLink,
+  FolderOpen,
+  Download,
+  Upload,
   FileText,
   Star,
   MessageSquare,
@@ -17,7 +19,6 @@ import {
   LucideIcon,
 } from "lucide-react";
 import * as LucideIcons from "lucide-react";
-import { getAuthState } from "./lib/auth";
 import { adapter } from "./lib/adapter";
 import { invoke } from "@tauri-apps/api/core";
 import SearchMode from "./SearchMode";
@@ -31,6 +32,7 @@ import {
   TooltipTrigger,
 } from "./components/ui/tooltip";
 import { useToast } from "./components/ui/use-toast";
+import { SimpleToaster } from "./components/ui/simple-toaster";
 import { Snippet as SnippetType, Category } from "./types.d";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -44,16 +46,11 @@ import { VariablesEditor } from "./components/VariablesEditor";
 import type { LoadFastVariable } from "./types";
 import DOMPurify from "dompurify";
 import { sanitizeHtml } from "./utils/htmlUtils";
-import { verifyToken, clearAuthState } from "./lib/auth";
-import { config } from "./config";
 import { snippetService } from "./lib/snippetService";
 import { categoryService, AVAILABLE_ICONS, AVAILABLE_COLORS } from "./lib/categoryService";
 import SettingsPage from "./components/Settings";
 import CategoryManager from "./components/CategoryManager";
-import { isEntitlementRequiredError } from "./lib/entitlement";
-
-// Add this boolean flag to easily toggle the billing button
-const showBillingButton = false; // Set to true to enable the billing button
+import type { StorageInfo } from "./lib/adapter";
 
 // Type for category icons mapping
 type CategoryIconMap = {
@@ -173,273 +170,53 @@ const isDuplicateTrigger = (
 
 
 
-// Add ButtonAccount component
-const ButtonAccount = ({
-  onLoadSnippets,
-  onOpenSettings,
-  onAuthStateChanged,
-}: {
-  onLoadSnippets: () => Promise<void>;
-  onOpenSettings: () => void;
-  onAuthStateChanged: () => Promise<void>;
-}) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [showTokenInput, setShowTokenInput] = useState(false);
-  const [manualToken, setManualToken] = useState("");
-  const { toast } = useToast();
-  const accountRef = useRef<HTMLDivElement>(null);
-  const tokenInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (showTokenInput && tokenInputRef.current) {
-      tokenInputRef.current.focus();
-    }
-  }, [showTokenInput]);
-
-  useEffect(() => {
-    // Get initial user data
-    checkAuth();
-
-    // Close dropdown when clicking outside
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        accountRef.current &&
-        !accountRef.current.contains(event.target as Node)
-      ) {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
-
-  const checkAuth = async () => {
-    const token = await adapter.getAuthToken();
-    if (token) {
-      // Get email from token verification
-      const verifyResult = await adapter.verifyToken(token);
-      if (verifyResult.email) {
-        setUserEmail(verifyResult.email);
-      } else {
-        setUserEmail(null);
-      }
-    } else {
-      setUserEmail(null);
-    }
-  };
-
-  const handleSignOut = async () => {
-    setIsLoading(true);
-    try {
-      await clearAuthState();
-      setUserEmail(null);
-      setIsOpen(false);
-      await onAuthStateChanged();
-      // Redirect to homepage
-      adapter.openUrl(`${config.baseUrl}`);
-    } catch (error) {
-      console.error("Error signing out:", error);
-    }
-    setIsLoading(false);
-  };
-
-  const handleBilling = () => {
-    adapter.openUrl(`${config.baseUrl}/#pricing`);
-    setIsOpen(false);
-  };
-
-  const handleManualTokenSubmit = async () => {
-    if (!manualToken.trim()) {
-      toast({
-        title: "Error",
-        description: "Please enter a token",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      // Verify and store token
-      const isValid = await verifyToken(manualToken.trim());
-      
-      if (isValid) {
-        await adapter.setAuthToken(manualToken.trim());
-        toast({
-          title: "Success",
-          description: "Token verified and stored successfully",
-        });
-        setShowTokenInput(false);
-        setManualToken("");
-        await checkAuth();
-        await onAuthStateChanged();
-        // Reload snippets after token update
-        await onLoadSnippets();
-      } else {
-        toast({
-          title: "Error",
-          description: "Invalid token. Please check and try again.",
-          variant: "destructive",
-        });
-      }
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to store token. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && showTokenInput) {
-      handleManualTokenSubmit();
-    }
-  };
-
-  return (
-    <div className="relative" ref={accountRef}>
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
-      >
-        {userEmail ? (
-          <span className="w-6 h-6 bg-blue-500 text-white flex justify-center items-center rounded-full text-sm font-medium">
-            {userEmail.charAt(0).toUpperCase()}
-          </span>
-        ) : (
+// Settings button (LoadFast is offline-only: there is no account or sign-in)
+const ButtonSettings = ({ onOpenSettings }: { onOpenSettings: () => void }) => (
+  <TooltipProvider>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          onClick={onOpenSettings}
+          className="flex items-center gap-2 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+          aria-label="Settings"
+        >
           <span className="w-6 h-6 bg-gray-200 dark:bg-gray-600 flex justify-center items-center rounded-full">
             <Settings className="h-4 w-4 text-gray-600 dark:text-gray-300" />
           </span>
-        )}
-        {isLoading && (
-          <div className="w-4 h-4 border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin" />
-        )}
-      </button>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>Settings</TooltipContent>
+    </Tooltip>
+  </TooltipProvider>
+);
 
-      {isOpen && (
-        <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-gray-800 rounded-xl shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none z-50">
-          <div className="p-1">
-            {userEmail && (
-              <div className="px-4 py-2 text-sm text-gray-700 dark:text-gray-200 border-b dark:border-gray-600">
-                Signed in as
-                <br />
-                <strong>{userEmail}</strong>
-              </div>
-            )}
-            <div className="py-1">
-              {/* Settings Button */}
-              <button
-                onClick={() => {
-                  setIsOpen(false);
-                  onOpenSettings();
-                }}
-                className="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
-              >
-                <Settings className="w-5 h-5" />
-                Settings
-              </button>
+// Shape of a snippet export file (written by "Export", read by "Import")
+const EXPORT_FORMAT = "loadfast-snippets";
 
-              {showBillingButton && (
-                <button
-                  onClick={handleBilling}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    className="w-5 h-5"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M2.5 4A1.5 1.5 0 001 5.5V6h18v-.5A1.5 1.5 0 0017.5 4h-15zM19 8.5H1v6A1.5 1.5 0 002.5 16h15a1.5 1.5 0 001.5-1.5v-6zM3 13.25a.75.75 0 01.75-.75h1.5a.75.75 0 010 1.5h-1.5a.75.75 0 01-.75-.75zm4.75-.75a.75.75 0 000 1.5h3.5a.75.75 0 000-1.5h-3.5z"
-                      clipRule="evenodd"
-                      />
-                  </svg>
-                  Billing
-                </button>
-              )}
-
-              {/* Manual Token Entry Section */}
-              <div className="px-4 py-2 border-t">
-                <button
-                  onClick={() => setShowTokenInput(!showTokenInput)}
-                  className="flex w-full items-center gap-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg px-0 py-2"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    className="w-5 h-5"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M4.5 2A2.5 2.5 0 002 4.5v11A2.5 2.5 0 004.5 18h11a2.5 2.5 0 002.5-2.5v-11A2.5 2.5 0 0015.5 2h-11zm3.75 7a.75.75 0 000 1.5h3.5a.75.75 0 000-1.5h-3.5z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                  Enter License Key
-                </button>
-                {showTokenInput && (
-                  <div className="mt-2 space-y-2">
-                    <input
-                      ref={tokenInputRef}
-                      type="text"
-                      value={manualToken}
-                      onChange={(e) => setManualToken(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      placeholder="Enter your license key"
-                      className="w-full px-3 py-1.5 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    <button
-                      onClick={handleManualTokenSubmit}
-                      disabled={isLoading}
-                      className="w-full px-3 py-1.5 text-sm bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:bg-blue-300"
-                    >
-                      {isLoading ? "Verifying..." : "Submit"}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <button
-                onClick={handleSignOut}
-                className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg mt-1"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  className="w-5 h-5"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M3 4.25A2.25 2.25 0 015.25 2h5.5A2.25 2.25 0 0113 4.25v2a.75.75 0 01-1.5 0v-2a.75.75 0 00-.75-.75h-5.5a.75.75 0 00-.75.75v11.5c0 .414.336.75.75.75h5.5a.75.75 0 00.75-.75v-2a.75.75 0 011.5 0v2A2.25 2.25 0 0110.75 18h-5.5A2.25 2.25 0 013 15.75V4.25z"
-                    clipRule="evenodd"
-                  />
-                  <path
-                    fillRule="evenodd"
-                    d="M6 10a.75.75 0 01.75-.75h9.546l-1.048-.943a.75.75 0 111.004-1.114l2.5 2.25a.75.75 0 010 1.114l-2.5 2.25a.75.75 0 11-1.004-1.114l1.048-.943H6.75A.75.75 0 016 10z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                Sign out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+const parseImportedSnippets = (data: unknown): SnippetType[] => {
+  const list = Array.isArray(data)
+    ? data
+    : data && typeof data === "object" && Array.isArray((data as any).snippets)
+    ? (data as any).snippets
+    : null;
+  if (!list) {
+    throw new Error("This file does not contain LoadFast snippets.");
+  }
+  return list
+    .filter(
+      (s: any) =>
+        s && typeof s.trigger === "string" && s.trigger.trim() && typeof s.content === "string"
+    )
+    .map((s: any) => ({
+      id: "",
+      trigger: s.trigger,
+      label: typeof s.label === "string" ? s.label : "",
+      content: s.content,
+      category: typeof s.category === "string" ? s.category : "",
+      type: ["text", "code", "template", "message"].includes(s.type) ? s.type : "text",
+      isFavorite: s.isFavorite === true,
+      vars: Array.isArray(s.vars) && s.vars.length > 0 ? s.vars : undefined,
+    }));
 };
 
 export default function TextExpander() {
@@ -457,8 +234,11 @@ export default function TextExpander() {
     null
   );
   const [isAddingSnippet, setIsAddingSnippet] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [hasAccess, setHasAccess] = useState(false);
+  // Set when base.yml exists but cannot be read. Editing is disabled so the
+  // file is never overwritten.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [newSnippet, setNewSnippet] = useState({
     trigger: "",
     label: "",
@@ -478,11 +258,6 @@ export default function TextExpander() {
   const addModalRef = useRef<HTMLDivElement>(null);
   const editModalRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const hasAccessRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    hasAccessRef.current = hasAccess;
-  }, [hasAccess]);
 
   // Check if we're in search mode on mount
   useEffect(() => {
@@ -509,14 +284,13 @@ export default function TextExpander() {
     }
   };
 
-  // Load categories from backend with stale-while-revalidate
-  const loadCategories = async () => {
+  // Load categories from <config>/categories.json, plus any category used by a snippet
+  const loadCategories = async (currentSnippets: SnippetType[]) => {
     try {
-      // Use stale-while-revalidate pattern - returns cached immediately, updates in background
-      const fetchedCategories = await categoryService.fetchCategoriesWithRefresh(
-        (updatedCategories) => setCategories(updatedCategories)
+      const loaded = await categoryService.loadCategories(
+        currentSnippets.map((s) => s.category)
       );
-      setCategories(fetchedCategories);
+      setCategories(loaded);
     } catch (error) {
       console.error("[LoadFast] Error loading categories:", error);
     }
@@ -536,8 +310,10 @@ export default function TextExpander() {
 
   useEffect(() => {
     loadSnippets();
-    loadCategories();
-    checkInitialAuthStatus();
+    adapter
+      .getStorageInfo()
+      .then(setStorageInfo)
+      .catch((error) => console.error("[LoadFast] Could not get storage info:", error));
 
     // Auto-focus the search input when the component mounts
     if (searchInputRef.current) {
@@ -582,40 +358,6 @@ export default function TextExpander() {
       }
     };
   }, []);
-
-  useEffect(() => {
-    const intervalId = setInterval(async () => {
-      try {
-        const authState = await getAuthState();
-        if (!authState.token) return;
-
-        await verifyToken(authState.token);
-        const refreshed = await getAuthState();
-        const nextHasAccess = !!refreshed.hasAccess;
-        const wasEntitled = hasAccessRef.current;
-
-        setIsAuthenticated(refreshed.isAuthenticated);
-        setHasAccess(nextHasAccess);
-
-        if (wasEntitled && !nextHasAccess) {
-          setIsAddingSnippet(false);
-          setIsEditingSnippet(false);
-          toast({
-            title: "Subscription required",
-            description: "Your access changed. Choose a plan to continue.",
-            variant: "destructive",
-          });
-          adapter.openUrl(`${config.baseUrl}/dashboard`);
-        }
-      } catch (error) {
-        console.error("[LoadFast] Periodic entitlement verification failed:", error);
-      }
-    }, 60 * 1000);
-
-    return () => clearInterval(intervalId);
-  }, [toast]);
-
-
 
   useEffect(() => {
     // Handle clicks outside the modal to close it
@@ -673,82 +415,97 @@ export default function TextExpander() {
     setIsValidTrigger(true);
   };
 
+  // Read snippets from <config>/match/base.yml on this computer
   const loadSnippets = async () => {
     try {
-      // Use stale-while-revalidate pattern - returns cached immediately, updates in background
-      const cachedSnippets = await snippetService.getSnippetsWithRefresh(
-        (updatedSnippets) => setSnippets(updatedSnippets)
-      );
-      setSnippets(cachedSnippets);
+      const loaded = await snippetService.getSnippets();
+      setSnippets(loaded);
+      setLoadError(null);
+      await loadCategories(loaded);
     } catch (error) {
       console.error("Error loading snippets:", error);
+      setLoadError(error instanceof Error ? error.message : String(error));
     }
   };
 
+  const showWriteError = (title: string, error: unknown) => {
+    toast({
+      title,
+      description: error instanceof Error ? error.message : String(error),
+      variant: "destructive",
+    });
+  };
 
-
-  const checkInitialAuthStatus = async () => {
+  const handleRevealFolder = async () => {
     try {
-      let authState = await getAuthState();
-      if (authState.token) {
-        await verifyToken(authState.token);
-        authState = await getAuthState();
-      }
-      setIsAuthenticated(authState.isAuthenticated);
-      setHasAccess(!!authState.hasAccess);
-
-      if (authState.isAuthenticated) {
-        await loadSnippets();
-        await loadCategories();
-      }
+      await adapter.revealSnippetsFolder();
     } catch (error) {
-      console.error("[LoadFast] Error checking initial auth status:", error);
-      setIsAuthenticated(false);
-      setHasAccess(false);
+      showWriteError("Could not open the folder", error);
+    }
+  };
+
+  const handleExport = async () => {
+    try {
+      const fresh = await snippetService.getSnippets();
+      const payload = {
+        format: EXPORT_FORMAT,
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        snippets: fresh,
+        categories: categories.map(({ id, name, icon, color, order }) => ({ id, name, icon, color, order })),
+      };
+      const date = new Date().toISOString().slice(0, 10);
+      const path = await adapter.exportSnippetsJson(
+        JSON.stringify(payload, null, 2),
+        `LoadFast-snippets-${date}.json`
+      );
+      toast({
+        title: "Snippets exported",
+        description: `Saved ${fresh.length} snippets to ${path}`,
+      });
+    } catch (error) {
+      showWriteError("Export failed", error);
+    }
+  };
+
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const imported = parseImportedSnippets(data);
+      if (data && Array.isArray(data.categories)) {
+        for (const cat of data.categories) {
+          if (cat && typeof cat.name === "string" && cat.name.trim()) {
+            try {
+              await categoryService.createCategory({ name: cat.name, icon: cat.icon, color: cat.color });
+            } catch {
+              // Category already exists
+            }
+          }
+        }
+      }
+      const result = await adapter.importSnippets(imported);
+      await loadSnippets();
+      toast({
+        title: "Import finished",
+        description: `Added ${result.added} snippets. Skipped ${result.skipped} with a trigger that already exists.`,
+      });
+    } catch (error) {
+      showWriteError("Import failed", error);
     }
   };
 
 
 
-  const handleAddClick = async () => {
-    if (!isAuthenticated || !hasAccess) {
-      const authState = await getAuthState();
-      if (!authState.isAuthenticated) {
-        console.log(
-          "[LoadFast] User not authenticated, redirecting to pricing"
-        );
-        adapter.openUrl(`${config.baseUrl}/#pricing`);
-      } else {
-        handleWriteAccessBlocked();
-      }
-      return;
-    }
-
+  const handleAddClick = () => {
+    if (loadError) return;
     setIsAddingSnippet(true);
   };
 
-  const openUpgradeFlow = () => {
-    adapter.openUrl(`${config.baseUrl}/dashboard`);
-  };
-
-  const handleWriteAccessBlocked = () => {
-    toast({
-      title: "Subscription required",
-      description: "Please choose a plan to continue editing snippets.",
-      variant: "destructive",
-    });
-    openUpgradeFlow();
-  };
-
   const handleOpenCategoryManager = () => {
-    if (!isAuthenticated) {
-      adapter.openUrl(`${config.baseUrl}/#pricing`);
-      return;
-    }
-    if (!hasAccess) {
-      handleWriteAccessBlocked();
-      return;
-    }
+    if (loadError) return;
     setShowCategoryManager(true);
   };
 
@@ -773,6 +530,9 @@ export default function TextExpander() {
       });
 
       setSnippets((prev) => [...prev, createdSnippet]);
+      if (!categories.some((c) => c.name.toLowerCase() === createdSnippet.category.toLowerCase())) {
+        await loadCategories([...snippets, createdSnippet]);
+      }
       setIsAddingSnippet(false);
       setTriggerError("");
       setNewSnippet({
@@ -786,9 +546,7 @@ export default function TextExpander() {
       });
     } catch (error) {
       console.error("Error adding snippet:", error);
-      if (isEntitlementRequiredError(error)) {
-        handleWriteAccessBlocked();
-      }
+      showWriteError("Could not add snippet", error);
     }
   };
 
@@ -809,9 +567,7 @@ export default function TextExpander() {
       );
     } catch (error) {
       console.error("Error updating favorite:", error);
-      if (isEntitlementRequiredError(error)) {
-        handleWriteAccessBlocked();
-      }
+      showWriteError("Could not update snippet", error);
     }
   };
 
@@ -920,9 +676,7 @@ export default function TextExpander() {
       setEditingSnippet(null);
     } catch (error) {
       console.error("Error updating snippet:", error);
-      if (isEntitlementRequiredError(error)) {
-        handleWriteAccessBlocked();
-      }
+      showWriteError("Could not save snippet", error);
     }
   };
 
@@ -962,11 +716,7 @@ export default function TextExpander() {
       console.log("[LoadFast] Delete operation completed");
     } catch (error) {
       console.error("[LoadFast] Fatal error deleting snippet:", error);
-      if (isEntitlementRequiredError(error)) {
-        handleWriteAccessBlocked();
-      } else {
-        alert("Error deleting snippet. Please try again.");
-      }
+      showWriteError("Could not delete snippet", error);
     }
   };
 
@@ -1018,20 +768,18 @@ export default function TextExpander() {
                 size="icon"
                 className={cn(
                   "ml-2",
-                  isAuthenticated && hasAccess
+                  !loadError
                     ? "!bg-blue-500 !text-white hover:!bg-blue-600"
                     : "!bg-gray-300 dark:!bg-gray-600 !text-gray-400 cursor-not-allowed"
                 )}
                 onClick={handleAddClick}
-                disabled={!isAuthenticated}
+                disabled={!!loadError}
               >
                 <Plus className="h-4 w-4" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {isAuthenticated && hasAccess
-                ? "Add new snippet"
-                : "Subscribe to add snippets"}
+              Add new snippet
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -1048,18 +796,19 @@ export default function TextExpander() {
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {isAuthenticated && hasAccess
-                ? "Manage Categories"
-                : "Subscribe to manage categories"}
+              Manage Categories
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
-        <ButtonAccount
-          onLoadSnippets={loadSnippets}
-          onOpenSettings={() => setShowSettings(true)}
-          onAuthStateChanged={checkInitialAuthStatus}
-        />
+        <ButtonSettings onOpenSettings={() => setShowSettings(true)} />
       </div>
+
+      {loadError && (
+        <div className="px-4 py-2 text-sm bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-200 border-b dark:border-gray-700">
+          LoadFast could not read your snippets file, so editing is turned off to protect it.
+          Fix or restore the file and reopen this window. Details: {loadError}
+        </div>
+      )}
 
       {/* Add Snippet Dialog */}
       {isAddingSnippet && (
@@ -1407,10 +1156,7 @@ export default function TextExpander() {
                   </button>
                   <button
                     onClick={() => {
-                      if (!hasAccess) {
-                        handleWriteAccessBlocked();
-                        return;
-                      }
+                      if (loadError) return;
                       setEditingSnippet(selectedSnippet);
                       setIsEditingSnippet(true);
                     }}
@@ -1435,17 +1181,46 @@ export default function TextExpander() {
         </div>
       </div>
 
-      {/* Bottom Stats and Dashboard Button */}
-      <div className="px-4 py-2 border-t flex justify-between items-center">
+      {/* Offline storage note, Finder, export and import */}
+      <div className="px-4 py-2 border-t dark:border-gray-700 flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+        <p className="flex-1 min-w-[16rem] break-all">
+          LoadFast now runs fully offline. Your snippets are stored on this Mac in{" "}
+          <span className="font-mono">{storageInfo?.snippetsPath ?? "the LoadFast config folder"}</span>.
+        </p>
         <button
-          onClick={() =>
-            adapter.openUrl(`${config.baseUrl}/dashboard`)
-          }
-          className="bg-blue-500 text-white px-2 py-1 rounded text-xs hover:bg-blue-600 flex items-center gap-1"
+          onClick={handleRevealFolder}
+          className="px-2 py-1 rounded border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1"
         >
-          Dashboard
-          <ExternalLink className="h-3 w-3" />
+          <FolderOpen className="h-3 w-3" />
+          Show in Finder
         </button>
+        <button
+          onClick={handleExport}
+          disabled={!!loadError}
+          className="px-2 py-1 rounded border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1 disabled:opacity-50"
+        >
+          <Download className="h-3 w-3" />
+          Export
+        </button>
+        <button
+          onClick={() => importInputRef.current?.click()}
+          disabled={!!loadError}
+          className="px-2 py-1 rounded border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1 disabled:opacity-50"
+        >
+          <Upload className="h-3 w-3" />
+          Import
+        </button>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={handleImportFile}
+        />
+      </div>
+
+      {/* Bottom bar: search shortcut */}
+      <div className="px-4 py-2 border-t flex justify-end items-center">
         <div className="text-xs text-gray-500 flex items-center">
           <span className="mr-1">Shortcut:</span>
           <kbd className="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-200 font-mono">
@@ -1460,8 +1235,10 @@ export default function TextExpander() {
         onClose={() => setShowCategoryManager(false)}
         categories={categories}
         onCategoriesChange={setCategories}
-        onEntitlementBlocked={handleWriteAccessBlocked}
+        onSnippetsChanged={loadSnippets}
       />
+
+      <SimpleToaster />
 
       {/* Edit Snippet Dialog */}
       {isEditingSnippet && editingSnippet && (

@@ -28,7 +28,6 @@ mod parse;
 mod path;
 mod resolve;
 pub(crate) mod store;
-pub mod sync;
 mod util;
 
 #[cfg(test)]
@@ -206,10 +205,6 @@ pub trait Config: Send + Sync {
     // could lower this amount to avoid the "lost detection" effect described
     // in this issue: https://github.com/loadfast/espanso/issues/745
     fn win32_keyboard_layout_cache_interval(&self) -> i64;
-
-    // LoadFast: Get the sync configuration for cloud synchronization
-    // Returns None if sync is not configured
-    fn sync_config(&self) -> Option<&sync::SyncConfig>;
 
     #[allow(clippy::elidable_lifetime_names)]
     fn is_match<'a>(&self, app: &AppProperties<'a>) -> bool;

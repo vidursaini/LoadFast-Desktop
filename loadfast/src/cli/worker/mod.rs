@@ -17,7 +17,6 @@
  * along with espanso.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::sync::{Arc, Mutex};
 use crossbeam::channel::unbounded;
 use loadfast_engine::event::ExitMode;
 use log::{debug, error, info};
@@ -109,51 +108,8 @@ fn worker_main(args: CliModuleArgs) -> i32 {
         info!("stats recorder disabled by config");
     }
 
-    // LoadFast: Verify sync token and authentication if sync is configured
-    let (sync_token, sync_config_for_manager) = if let Some(sync_config) = config_store.default().sync_config() {
-        if sync_config.enabled {
-            match crate::sync::retrieve_token() {
-                Ok(token) => {
-                    info!("[LoadFast] Sync token found, will initialize sync in engine");
-
-                    // Quick verification that token is valid
-                    match loadfast_api_sync::ApiClient::new(sync_config.api_url.clone(), token.clone()) {
-                        Ok(api_client) => {
-                            let runtime = tokio::runtime::Runtime::new().unwrap();
-                            match runtime.block_on(api_client.verify_token()) {
-                                Ok(response) => {
-                                    if response.has_access {
-                                        info!("[LoadFast] Token verified for user: {:?}", response.email);
-                                        (Some(token), Some(sync_config.clone()))
-                                    } else {
-                                        error!("[LoadFast] User does not have sync access");
-                                        (None, None)
-                                    }
-                                }
-                                Err(e) => {
-                                    error!("[LoadFast] Token verification failed: {}", e);
-                                    (None, None)
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            error!("[LoadFast] Failed to create API client: {}", e);
-                            (None, None)
-                        }
-                    }
-                }
-                Err(e) => {
-                    info!("[LoadFast] No sync token found ({}), sync disabled", e);
-                    (None, None)
-                }
-            }
-        } else {
-            info!("[LoadFast] Cloud sync disabled by configuration");
-            (None, None)
-        }
-    } else {
-        (None, None)
-    };
+    // LoadFast is offline-only: cloud sync was removed. A leftover `sync:` section
+    // in an old config/default.yml is ignored by the config parser.
 
     let (remote, mut eventloop) = loadfast_ui::create_ui(loadfast_ui::UIOptions {
         show_icon: config_store.default().show_icon(),
@@ -173,11 +129,6 @@ fn worker_main(args: CliModuleArgs) -> i32 {
     let (ipc_event_notify, ipc_event_receiver) = unbounded();
     let (engine_ui_event_sender, engine_ui_event_receiver) = unbounded();
     let (engine_secure_input_sender, engine_secure_input_receiver) = unbounded();
-    let (sync_update_sender, sync_update_receiver) = unbounded();
-
-    // Channel to send commands to sync manager (will be set after spawn)
-    let sync_command_sender: Arc<Mutex<Option<tokio::sync::mpsc::Sender<crate::sync::SyncCommand>>>> =
-        Arc::new(Mutex::new(None));
 
     // Initialize the engine on another thread and start it
     let engine_handle = engine::initialize_and_spawn(
@@ -191,8 +142,6 @@ fn worker_main(args: CliModuleArgs) -> i32 {
         use_evdev_backend,
         start_reason,
         ipc_event_receiver,
-        sync_update_receiver,
-        sync_command_sender.clone(),
     )
     .expect("unable to initialize engine");
 
@@ -211,47 +160,6 @@ fn worker_main(args: CliModuleArgs) -> i32 {
 
     secure_input::initialize_and_spawn(engine_secure_input_sender)
         .expect("unable to initialize secure input watcher");
-
-    // LoadFast: Start background sync if we have a valid token
-    if let (Some(token), Some(sync_config)) = (sync_token, sync_config_for_manager) {
-        info!("[LoadFast] Starting background sync manager...");
-
-        match loadfast_api_sync::ApiClient::new(sync_config.api_url.clone(), token) {
-            Ok(api_client) => {
-                let sync_manager = crate::sync::SyncManager::new(api_client, sync_config.clone());
-                let cmd_sender_clone = sync_command_sender.clone();
-
-                // Spawn the sync manager in a separate thread with a tokio runtime
-                use std::sync::{Arc, Mutex};
-                use std::thread::JoinHandle;
-                std::thread::Builder::new()
-                    .name("sync thread".to_string())
-                    .spawn(move || {
-                        let runtime = tokio::runtime::Runtime::new().unwrap();
-                        runtime.block_on(async move {
-                            let (_sync_handle, cmd_tx) =
-                                sync_manager.spawn_background_sync_with_channel(sync_update_sender);
-
-                            // Store the command sender so the engine can use it
-                            {
-                                let mut sender = cmd_sender_clone.lock().unwrap();
-                                *sender = Some(cmd_tx);
-                            }
-                            info!("[LoadFast] Sync command channel established");
-
-                            // Keep the runtime alive to run the background task
-                            _sync_handle.await.ok();
-                        });
-                    })
-                    .expect("unable to spawn sync thread");
-
-                info!("[LoadFast] Background sync manager started");
-            }
-            Err(e) => {
-                error!("[LoadFast] Failed to initialize sync API client: {}", e);
-            }
-        }
-    }
 
     eventloop
         .run(Box::new(move |event| {

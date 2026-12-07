@@ -1,9 +1,5 @@
-import { config } from "../config";
-import { getAuthState, refreshEntitlementSnapshot } from "./auth";
-import { adapter } from "./adapter";
+import { adapter, StoredCategory } from "./adapter";
 import type { Category } from "../types.d";
-import { requireEntitledForWrite } from "./auth";
-import { EntitlementRequiredError } from "./entitlement";
 
 // Available icons for categories (Lucide icon names)
 export const AVAILABLE_ICONS = [
@@ -28,233 +24,198 @@ export const AVAILABLE_COLORS = [
   { name: "Lime", value: "#84CC16" },
 ];
 
-// Convert MongoDB category to extension format
-const convertToExtensionFormat = (category: any): Category => {
-  return {
-    id: category._id,
-    _id: category._id,
-    name: category.name,
-    icon: category.icon || "Folder",
-    color: category.color || "#6B7280",
-    order: category.order || 0,
-    createdAt: category.createdAt,
-    updatedAt: category.updatedAt,
-  };
+// LoadFast runs fully offline. Categories are stored on this computer in
+// <config>/categories.json (written by the Rust side). A snippet's category is
+// stored by name in base.yml, so renaming or deleting a category also updates
+// the snippets that use it.
+
+const LEGACY_CATEGORIES_CACHE_KEY = "categories";
+const DEFAULT_COLOR = "#6B7280";
+const DEFAULT_CATEGORY = "General";
+const UNCATEGORIZED = "Uncategorized";
+
+const LEGACY_ICONS: Record<string, string> = {
+  "ai prompts": "Bot",
+  templates: "FileText",
+  messages: "MessageSquare",
+  code: "Code",
+};
+
+const newId = (): string => {
+  try {
+    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // fall through
+  }
+  return `cat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
+const toStored = (cat: Category): StoredCategory => ({
+  id: cat.id,
+  name: cat.name,
+  icon: cat.icon || "Folder",
+  color: cat.color || DEFAULT_COLOR,
+  order: typeof cat.order === "number" ? cat.order : 0,
+});
+
+const sortByOrder = (cats: Category[]): Category[] =>
+  [...cats].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// Categories that 1.0.0 cached in the window's local storage after fetching them
+// from the server. Read once on the first launch of 1.1.0 to keep icons and colors.
+const readLegacyCache = (): Category[] => {
+  try {
+    const raw = localStorage.getItem(LEGACY_CATEGORIES_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((c: any) => c && typeof c.name === "string" && c.name.trim())
+      .map((c: any, index: number) => ({
+        id: String(c.id || c._id || newId()),
+        name: c.name.trim(),
+        icon: c.icon || "Folder",
+        color: c.color || DEFAULT_COLOR,
+        order: typeof c.order === "number" ? c.order : index,
+      }));
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Pure helper: combine stored categories with the category names used by
+ * snippets, so every snippet's category shows up even if it was never saved.
+ */
+export const mergeCategories = (stored: Category[], snippetCategoryNames: string[]): Category[] => {
+  const result: Category[] = [];
+  for (const cat of sortByOrder(stored)) {
+    if (!result.some((c) => sameName(c.name, cat.name))) {
+      result.push(cat);
+    }
+  }
+  for (const name of snippetCategoryNames) {
+    const trimmed = (name || "").trim();
+    if (!trimmed || result.some((c) => sameName(c.name, trimmed))) continue;
+    result.push({
+      id: newId(),
+      name: trimmed,
+      icon: LEGACY_ICONS[trimmed.toLowerCase()] || "Folder",
+      color: DEFAULT_COLOR,
+      order: result.length,
+    });
+  }
+  if (result.length === 0) {
+    result.push({ id: newId(), name: DEFAULT_CATEGORY, icon: "Folder", color: DEFAULT_COLOR, order: 0 });
+  }
+  return result.map((c, index) => ({ ...c, order: index }));
 };
 
 export const categoryService = {
-  async throwIfEntitlementError(error: unknown): Promise<never> {
-    const message =
-      error instanceof Error ? error.message : String(error ?? "Unknown error");
-    if (message.includes("HTTP error 402") || message.includes("ENTITLEMENT_REQUIRED")) {
-      const snapshot = await refreshEntitlementSnapshot();
-      throw new EntitlementRequiredError(
-        snapshot?.entitlementReason || "NOT_ENTITLED"
-      );
+  async readStored(): Promise<Category[]> {
+    try {
+      const stored = await adapter.getCategories();
+      if (stored) return stored;
+    } catch (error) {
+      console.error("[LoadFast] Could not read categories.json:", error);
     }
-    throw (error instanceof Error ? error : new Error(message));
+    return readLegacyCache();
   },
 
-  // Fetch all categories from the backend using Tauri adapter (bypasses CORS)
-  async fetchCategories(): Promise<Category[]> {
-    try {
-      const authState = await getAuthState();
-      if (!authState.token) {
-        console.log("[LoadFast] No auth token for fetching categories");
-        return this.getLocalCategories();
+  async save(categories: Category[]): Promise<Category[]> {
+    const ordered = categories.map((c, index) => ({ ...c, order: index }));
+    await adapter.saveCategories(ordered.map(toStored));
+    return ordered;
+  },
+
+  /**
+   * Load categories for the given snippets. On the first launch of 1.1.0 this
+   * also migrates the categories 1.0.0 had cached from the server.
+   */
+  async loadCategories(snippetCategoryNames: string[]): Promise<Category[]> {
+    const stored = await this.readStored();
+    const merged = mergeCategories(stored, snippetCategoryNames);
+    if (JSON.stringify(merged.map(toStored)) !== JSON.stringify(stored.map(toStored))) {
+      try {
+        await this.save(merged);
+      } catch (error) {
+        console.error("[LoadFast] Could not save categories:", error);
       }
-
-      console.log("[LoadFast] Fetching categories from server via adapter...");
-
-      // Use adapter.fetchCategoriesFromServer which calls Rust backend
-      // This bypasses CORS restrictions in Tauri WebView
-      const serverCategories = await adapter.fetchCategoriesFromServer(authState.token);
-
-      // Convert from adapter format to extension format
-      const categories = serverCategories.map((cat: any) => convertToExtensionFormat({
-        _id: cat.id,
-        name: cat.name,
-        icon: cat.icon,
-        color: cat.color,
-        order: cat.order,
-      }));
-
-      // Update localStorage with the latest categories
-      localStorage.setItem("categories", JSON.stringify(categories));
-      console.log("[LoadFast] Categories fetched and stored:", categories.length);
-
-      return categories;
-    } catch (error) {
-      console.error("[LoadFast] Error fetching categories:", error);
-      return this.getLocalCategories();
     }
+    return merged;
   },
 
-  // Get categories from local storage
-  async getLocalCategories(): Promise<Category[]> {
-    try {
-      const stored = localStorage.getItem("categories");
-      return stored ? JSON.parse(stored) : [];
-    } catch (error) {
-      console.error("[LoadFast] Error getting local categories:", error);
-      return [];
+  async createCategory(categoryData: { name: string; icon?: string; color?: string }): Promise<Category> {
+    const name = categoryData.name.trim();
+    const categories = await this.readStored();
+    if (categories.some((c) => sameName(c.name, name))) {
+      throw new Error("A category with this name already exists");
     }
-  },
-
-  // Create a new category using Tauri adapter (bypasses CORS)
-  async createCategory(categoryData: {
-    name: string;
-    icon?: string;
-    color?: string;
-  }): Promise<Category> {
-    const authState = await requireEntitledForWrite();
-    console.log("[LoadFast] Creating category via adapter...");
-    let serverCategory: Category;
-    try {
-      serverCategory = await adapter.createCategoryOnServer(
-        categoryData,
-        authState.token!
-      );
-    } catch (error) {
-      await this.throwIfEntitlementError(error);
-    }
-
-    // Convert from adapter format to extension format
-    const newCategory = convertToExtensionFormat({
-      _id: serverCategory.id,
-      name: serverCategory.name,
-      icon: serverCategory.icon,
-      color: serverCategory.color,
-      order: serverCategory.order,
-    });
-
-    // Update local storage
-    const categories = await this.getLocalCategories();
-    localStorage.setItem("categories", JSON.stringify([...categories, newCategory]));
-
+    const newCategory: Category = {
+      id: newId(),
+      name,
+      icon: categoryData.icon || "Folder",
+      color: categoryData.color || DEFAULT_COLOR,
+      order: categories.length,
+    };
+    await this.save([...sortByOrder(categories), newCategory]);
     return newCategory;
   },
 
-  // Update an existing category using Tauri adapter (bypasses CORS)
   async updateCategory(
     id: string,
-    categoryData: { name?: string; icon?: string; color?: string; order?: number }
+    categoryData: { name?: string; icon?: string; color?: string }
   ): Promise<Category> {
-    const authState = await requireEntitledForWrite();
-    console.log("[LoadFast] Updating category via adapter:", id);
-    let serverCategory: Category;
-    try {
-      serverCategory = await adapter.updateCategoryOnServer(
-        id,
-        {
-          name: categoryData.name || "",
-          icon: categoryData.icon,
-          color: categoryData.color,
-        },
-        authState.token!
-      );
-    } catch (error) {
-      await this.throwIfEntitlementError(error);
+    const categories = sortByOrder(await this.readStored());
+    const existing = categories.find((c) => c.id === id);
+    if (!existing) throw new Error("Category not found");
+    const name = (categoryData.name || existing.name).trim();
+    if (categories.some((c) => c.id !== id && sameName(c.name, name))) {
+      throw new Error("A category with this name already exists");
     }
-
-    // Convert from adapter format to extension format
-    const updatedCategory = convertToExtensionFormat({
-      _id: serverCategory.id,
-      name: serverCategory.name,
-      icon: serverCategory.icon,
-      color: serverCategory.color,
-      order: serverCategory.order,
-    });
-
-    // Update local storage
-    const categories = await this.getLocalCategories();
-    const updatedCategories = categories.map((cat: Category) =>
-      cat.id === id ? updatedCategory : cat
-    );
-    localStorage.setItem("categories", JSON.stringify(updatedCategories));
-
-    return updatedCategory;
+    const updated: Category = {
+      ...existing,
+      name,
+      icon: categoryData.icon || existing.icon,
+      color: categoryData.color || existing.color,
+    };
+    if (existing.name !== name) {
+      await adapter.reassignSnippetCategory(existing.name, name);
+    }
+    await this.save(categories.map((c) => (c.id === id ? updated : c)));
+    return updated;
   },
 
-  // Delete a category using Tauri adapter (bypasses CORS)
   async deleteCategory(id: string): Promise<{ movedSnippets: number; message: string }> {
-    const authState = await requireEntitledForWrite();
-    console.log("[LoadFast] Deleting category via adapter:", id);
-    let result: { movedSnippets: number; message: string };
-    try {
-      result = await adapter.deleteCategoryOnServer(id, authState.token!);
-    } catch (error) {
-      await this.throwIfEntitlementError(error);
+    let categories = sortByOrder(await this.readStored());
+    const target = categories.find((c) => c.id === id);
+    if (!target) throw new Error("Category not found");
+    let moved = 0;
+    if (!sameName(target.name, UNCATEGORIZED)) {
+      moved = await adapter.reassignSnippetCategory(target.name, UNCATEGORIZED);
     }
-
-    // Update local storage
-    const categories = await this.getLocalCategories();
-    const updatedCategories = categories.filter((cat: Category) => cat.id !== id);
-    localStorage.setItem("categories", JSON.stringify(updatedCategories));
-
-    // If snippets were moved, refresh categories to get "Uncategorized"
-    if (result.movedSnippets > 0) {
-      await this.fetchCategories();
+    categories = categories.filter((c) => c.id !== id);
+    if (moved > 0 && !categories.some((c) => sameName(c.name, UNCATEGORIZED))) {
+      categories.push({ id: newId(), name: UNCATEGORIZED, icon: "Folder", color: DEFAULT_COLOR, order: categories.length });
     }
-
+    await this.save(categories);
     return {
-      movedSnippets: result.movedSnippets || 0,
-      message: result.message || "Category deleted",
+      movedSnippets: moved,
+      message:
+        moved > 0
+          ? `Category deleted. ${moved} snippet${moved === 1 ? "" : "s"} moved to ${UNCATEGORIZED}.`
+          : "Category deleted",
     };
   },
 
-  // Reorder categories using Tauri adapter (bypasses CORS)
-  async reorderCategories(
-    categoryOrders: { id: string; order: number }[]
-  ): Promise<Category[]> {
-    const authState = await requireEntitledForWrite();
-    console.log("[LoadFast] Reordering categories via adapter...");
-    let serverCategories: Category[];
-    try {
-      serverCategories = await adapter.reorderCategoriesOnServer(
-        categoryOrders,
-        authState.token!
-      );
-    } catch (error) {
-      await this.throwIfEntitlementError(error);
-    }
-
-    // Convert from adapter format to extension format
-    const categories = serverCategories.map((cat: any) => convertToExtensionFormat({
-      _id: cat.id,
-      name: cat.name,
-      icon: cat.icon,
-      color: cat.color,
-      order: cat.order,
-    }));
-
-    // Update local storage
-    localStorage.setItem("categories", JSON.stringify(categories));
-
-    return categories;
-  },
-
-  // Stale-while-revalidate: return cache instantly, always refresh in background
-  async fetchCategoriesWithRefresh(
-    onUpdate?: (categories: Category[]) => void
-  ): Promise<Category[]> {
-    // 1. Get cached categories immediately
-    const cached = await this.getLocalCategories();
-    console.log("[LoadFast] Returning cached categories:", cached.length);
-
-    // 2. Always fetch fresh data in background (don't await)
-    this.fetchCategories().then((fresh) => {
-      // 3. If different from what we returned, call onUpdate
-      if (onUpdate && JSON.stringify(fresh) !== JSON.stringify(cached)) {
-        console.log("[LoadFast] Categories changed on server, updating UI");
-        onUpdate(fresh);
-      }
-    }).catch((error) => {
-      console.error("[LoadFast] Background refresh failed:", error);
-    });
-
-    // 4. Return cached immediately (UI shows instantly)
-    return cached;
+  async reorderCategories(categoryOrders: { id: string; order: number }[]): Promise<Category[]> {
+    const categories = await this.readStored();
+    const orderMap = new Map(categoryOrders.map((o) => [o.id, o.order]));
+    const reordered = categories.map((c) => ({ ...c, order: orderMap.get(c.id) ?? c.order }));
+    return this.save(sortByOrder(reordered));
   },
 
   // Get icon component helper (to be used with dynamic import in React)

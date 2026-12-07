@@ -175,9 +175,9 @@ pub struct YAMLConfig {
     #[serde(default)]
     pub stats: Option<YAMLStatsConfig>,
 
-    // LoadFast: Sync configuration
-    #[serde(default)]
-    pub sync: Option<crate::config::sync::SyncConfig>,
+    // LoadFast 1.0 had a `sync:` section for cloud sync. LoadFast is now
+    // offline-only, so that key is no longer a field here and serde ignores it
+    // when old config files still contain it.
 }
 
 impl YAMLConfig {
@@ -268,7 +268,6 @@ impl TryFrom<YAMLConfig> for ParsedConfig {
             stats_enabled: yaml_config.stats.and_then(|s| s.enabled),
 
             // LoadFast: Sync
-            sync_config: yaml_config.sync,
         })
     }
 }
@@ -404,5 +403,30 @@ mod tests {
                 filter_title: Some("test8".to_string()),
             }
         );
+    }
+
+    // Backward compatibility: LoadFast 1.0.0 shipped a default.yml with a `sync:`
+    // section. 1.1.0 is offline-only, but those files must keep loading.
+    #[test]
+    fn legacy_sync_section_is_ignored() {
+        let config = YAMLConfig::parse_from_str(
+            r#"
+    toggle_key: ALT+SHIFT+SPACE
+    search_shortcut: CMD+SHIFT+L
+    sync:
+      enabled: true
+      api_url: "https://loadfast.store"
+      environment: "production"
+      sync_interval: 300
+      sync_on_startup: true
+      sync_on_change: true
+      conflict_resolution: server_wins
+      offline_mode: true
+    "#,
+        )
+        .unwrap();
+        let parsed: ParsedConfig = config.try_into().unwrap();
+        assert_eq!(parsed.search_shortcut, Some("CMD+SHIFT+L".to_string()));
+        assert_eq!(parsed.toggle_key, Some("ALT+SHIFT+SPACE".to_string()));
     }
 }

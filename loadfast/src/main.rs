@@ -54,7 +54,6 @@ mod logging;
 mod patch;
 mod path;
 mod preferences;
-mod sync;
 mod util;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -76,9 +75,9 @@ static CLI_HANDLERS: LazyLock<Vec<CliModule>> = LazyLock::new(|| {
         cli::package::new(),
         cli::match_cli::new(),
         cli::cmd::new(),
-        cli::auth::new(),
-        cli::sync::new(),
-
+        cli::offline::auth(),
+        cli::offline::sync(),
+        cli::offline::snippet(),
     ]
 });
 
@@ -147,82 +146,21 @@ fn main() {
         .subcommand(SubCommand::with_name("search")
             .about("Open the LoadFast search bar."))
     )
+    // LoadFast is offline-only. These legacy subcommands only print a notice.
     .subcommand(SubCommand::with_name("auth")
-        .about("Manage LoadFast authentication with loadfast.store")
-        .subcommand(SubCommand::with_name("login")
-            .about("Login to LoadFast and store authentication token")
-            .arg(Arg::with_name("token")
-                .long("token")
-                .takes_value(true)
-                .help("JWT token from loadfast.store (if not provided, will prompt interactively)")))
-        .subcommand(SubCommand::with_name("logout")
-            .about("Logout from LoadFast and remove stored token"))
-        .subcommand(SubCommand::with_name("status")
-            .about("Show current authentication status"))
+        .about("Removed: LoadFast now runs fully offline")
+        .setting(AppSettings::TrailingVarArg)
+        .arg(Arg::with_name("rest").multiple(true).allow_hyphen_values(true).hidden(true))
     )
     .subcommand(SubCommand::with_name("sync")
-        .about("Manage cloud synchronization with loadfast.store")
-        .subcommand(SubCommand::with_name("now")
-            .about("Trigger immediate synchronization"))
-        .subcommand(SubCommand::with_name("status")
-            .about("Show synchronization status"))
-        .subcommand(SubCommand::with_name("enable")
-            .about("Enable cloud synchronization"))
-        .subcommand(SubCommand::with_name("disable")
-            .about("Disable cloud synchronization"))
+        .about("Removed: LoadFast now runs fully offline")
+        .setting(AppSettings::TrailingVarArg)
+        .arg(Arg::with_name("rest").multiple(true).allow_hyphen_values(true).hidden(true))
     )
     .subcommand(SubCommand::with_name("snippet")
-        .about("Manage LoadFast snippets")
-        .subcommand(SubCommand::with_name("list")
-            .about("List all snippets")
-            .arg(Arg::with_name("json")
-                .long("json")
-                .help("Output as JSON")))
-        .subcommand(SubCommand::with_name("create")
-            .about("Create a new snippet")
-            .arg(Arg::with_name("trigger")
-                .long("trigger")
-                .takes_value(true)
-                .help("Trigger text (e.g., :hello)"))
-            .arg(Arg::with_name("label")
-                .long("label")
-                .takes_value(true)
-                .help("Label/name for the snippet"))
-            .arg(Arg::with_name("content")
-                .long("content")
-                .takes_value(true)
-                .help("Replacement content")))
-        .subcommand(SubCommand::with_name("edit")
-            .about("Edit an existing snippet")
-            .arg(Arg::with_name("id")
-                .required(true)
-                .help("Snippet ID to edit"))
-            .arg(Arg::with_name("trigger")
-                .long("trigger")
-                .takes_value(true)
-                .help("New trigger text"))
-            .arg(Arg::with_name("label")
-                .long("label")
-                .takes_value(true)
-                .help("New label"))
-            .arg(Arg::with_name("content")
-                .long("content")
-                .takes_value(true)
-                .help("New content")))
-        .subcommand(SubCommand::with_name("delete")
-            .about("Delete a snippet")
-            .arg(Arg::with_name("id")
-                .required(true)
-                .help("Snippet ID to delete"))
-            .arg(Arg::with_name("yes")
-                .short('y')
-                .long("yes")
-                .help("Skip confirmation prompt")))
-        .subcommand(SubCommand::with_name("search")
-            .about("Search snippets")
-            .arg(Arg::with_name("query")
-                .required(true)
-                .help("Search query")))
+        .about("Removed: edit snippets in the settings window or in match/base.yml")
+        .setting(AppSettings::TrailingVarArg)
+        .arg(Arg::with_name("rest").multiple(true).allow_hyphen_values(true).hidden(true))
     )
     .subcommand(SubCommand::with_name("edit")
         .about("Shortcut to open the default text editor to edit config files")
