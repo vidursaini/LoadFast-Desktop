@@ -25,14 +25,14 @@ import {
   AVAILABLE_ICONS,
   AVAILABLE_COLORS,
 } from "../lib/categoryService";
-import { isEntitlementRequiredError } from "../lib/entitlement";
 
 interface CategoryManagerProps {
   isOpen: boolean;
   onClose: () => void;
   categories: Category[];
   onCategoriesChange: (categories: Category[]) => void;
-  onEntitlementBlocked?: () => void;
+  // Called after a rename or delete changed the category of some snippets
+  onSnippetsChanged?: () => void;
 }
 
 // Helper to get icon component
@@ -46,7 +46,7 @@ export default function CategoryManager({
   onClose,
   categories,
   onCategoriesChange,
-  onEntitlementBlocked,
+  onSnippetsChanged,
 }: CategoryManagerProps) {
   const { toast } = useToast();
   const [isAdding, setIsAdding] = useState(false);
@@ -89,11 +89,6 @@ export default function CategoryManager({
         description: "Category created successfully",
       });
     } catch (error: any) {
-      if (isEntitlementRequiredError(error)) {
-        onEntitlementBlocked?.();
-        onClose();
-        return;
-      }
       toast({
         title: "Error",
         description: error.message || "Failed to create category",
@@ -119,17 +114,13 @@ export default function CategoryManager({
           cat.id === editingId ? updatedCategory : cat
         )
       );
+      onSnippetsChanged?.();
       resetForm();
       toast({
         title: "Success",
         description: "Category updated successfully",
       });
     } catch (error: any) {
-      if (isEntitlementRequiredError(error)) {
-        onEntitlementBlocked?.();
-        onClose();
-        return;
-      }
       toast({
         title: "Error",
         description: error.message || "Failed to update category",
@@ -153,18 +144,16 @@ export default function CategoryManager({
     try {
       const result = await categoryService.deleteCategory(deleteTarget.id);
       // Refresh categories to get updated list (including Uncategorized if created)
-      const refreshed = await categoryService.fetchCategories();
+      const refreshed = await categoryService.readStored();
       onCategoriesChange(refreshed);
+      if (result.movedSnippets > 0) {
+        onSnippetsChanged?.();
+      }
       toast({
         title: "Success",
         description: result.message,
       });
     } catch (error: any) {
-      if (isEntitlementRequiredError(error)) {
-        onEntitlementBlocked?.();
-        onClose();
-        return;
-      }
       toast({
         title: "Error",
         description: error.message || "Failed to delete category",
@@ -190,11 +179,6 @@ export default function CategoryManager({
         newCategories.map((cat, i) => ({ id: cat.id, order: i }))
       );
     } catch (error) {
-      if (isEntitlementRequiredError(error)) {
-        onEntitlementBlocked?.();
-        onClose();
-        return;
-      }
       console.error("Failed to save order:", error);
     }
   };
@@ -213,11 +197,6 @@ export default function CategoryManager({
         newCategories.map((cat, i) => ({ id: cat.id, order: i }))
       );
     } catch (error) {
-      if (isEntitlementRequiredError(error)) {
-        onEntitlementBlocked?.();
-        onClose();
-        return;
-      }
       console.error("Failed to save order:", error);
     }
   };

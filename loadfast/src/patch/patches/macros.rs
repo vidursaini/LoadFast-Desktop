@@ -98,10 +98,6 @@ macro_rules! generate_patchable_config {
         fn stats_enabled(&self) -> bool {
           self.base.stats_enabled()
         }
-
-        fn sync_config(&self) -> Option<&loadfast_config::config::sync::SyncConfig> {
-          self.base.sync_config()
-        }
       }
   };
 }

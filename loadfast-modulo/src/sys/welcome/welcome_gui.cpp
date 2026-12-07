@@ -74,16 +74,13 @@ WelcomeFrame::WelcomeFrame(wxWindow *parent, wxWindowID id,
 
     doc_label = new wxStaticText(
         this, wxID_ANY,
-        wxT("Do you want to know more? Visit the documentation:"),
+        wxT("LoadFast runs fully offline. Your snippets are stored on this computer."),
         wxDefaultPosition, wxDefaultSize, 0);
     doc_label->Wrap(-1);
     bSizer1->Add(doc_label, 0, wxALIGN_CENTER | wxALL, 10);
 
-    m_hyperlink1 = new wxHyperlinkCtrl(
-        this, wxID_ANY, wxT("https://loadfast.store/settings"),
-        wxT("https://loadfast.store/settings"), wxDefaultPosition,
-        wxDefaultSize, wxHL_DEFAULT_STYLE);
-    bSizer1->Add(m_hyperlink1, 0, wxALIGN_CENTER | wxALL, 10);
+    // LoadFast is offline-only: the old link to the website was removed.
+    m_hyperlink1 = nullptr;
 
     bSizer1->Add(0, 0, 1, wxEXPAND, 5);
 

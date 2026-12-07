@@ -17,37 +17,8 @@ show_icon: true
 # Enable notifications
 show_notifications: true
 
-# ========================================
-# LoadFast Cloud Sync Configuration
-# ========================================
-sync:
-  # Enable cloud synchronization with loadfast.store
-  enabled: true
-
-  # API endpoint (production)
-  api_url: "https://loadfast.store"
-
-  # Environment: production or development
-  environment: "production"
-
-  # Sync interval in seconds (default: 300 = 5 minutes)
-  sync_interval: 300
-
-  # Sync on startup
-  sync_on_startup: true
-
-  # Push changes immediately when snippet is modified locally
-  sync_on_change: true
-
-  # Conflict resolution strategy
-  # Options: server_wins | local_wins | manual
-  conflict_resolution: server_wins
-
-  # Enable offline mode (use cached snippets when offline)
-  offline_mode: true
-
-  # Optional: Custom cache database path
-  # cache_path: "~/.config/loadfast/sync_cache.db"
+# LoadFast runs fully offline. Cloud sync was removed in 1.1.0, and an old
+# `sync:` section in this file is ignored.
 
 # ========================================
 # Text Expansion Settings
@@ -90,9 +61,8 @@ global_vars:
       value: "your.email@example.com"
 
 # Matches/Snippets
-# Note: With sync enabled, snippets from loadfast.store will be
-# automatically loaded. Local matches defined here will still work
-# and can be used for machine-specific snippets.
+# Note: Snippets created in the LoadFast settings window are stored in
+# match/base.yml. Matches defined here work too.
 
 matches:
   # Example: Simple text replacement

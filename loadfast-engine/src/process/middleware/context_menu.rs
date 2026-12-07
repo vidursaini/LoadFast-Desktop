@@ -91,22 +91,8 @@ impl Middleware for ContextMenuMiddleware {
                         id: CONTEXT_ITEM_OPEN_SEARCH,
                         label: "Open search bar".to_string(),
                     }),
-                    MenuItem::Separator,
-                    MenuItem::Simple(SimpleMenuItem {
-                        id: CONTEXT_ITEM_SYNC_NOW,
-                        label: "Sync now".to_string(),
-                    }),
-                    MenuItem::Simple(if *is_sync_enabled {
-                        SimpleMenuItem {
-                            id: CONTEXT_ITEM_SYNC_DISABLE,
-                            label: "Disable sync".to_string(),
-                        }
-                    } else {
-                        SimpleMenuItem {
-                            id: CONTEXT_ITEM_SYNC_ENABLE,
-                            label: "Enable sync".to_string(),
-                        }
-                    }),
+                    // LoadFast is offline-only: the "Sync now" / "Enable sync"
+                    // items were removed from the tray menu.
                     MenuItem::Separator,
                     MenuItem::Simple(SimpleMenuItem {
                         id: CONTEXT_ITEM_RELOAD,

@@ -28,9 +28,26 @@ bash ./loadfast/scripts/bundle-macos.sh
 
 This builds and packages:
 
-- Native daemon (`loadfast`)
-- Desktop UI (`LoadFastUI`)
+- Native daemon (`loadfast`), universal (arm64 + x86_64)
+- Desktop UI (`LoadFastUI`), universal (arm64 + x86_64)
 - Final installer DMG at `target/release/LoadFast.dmg`
+
+Both Rust targets must be installed: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+
+To produce a signed and notarized DMG, pass a Developer ID identity and an App
+Store Connect API key file (defining `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+`ASC_KEY_FILEPATH`):
+
+```console
+LOADFAST_SIGN_IDENTITY="Developer ID Application: Vidur Saini (5946W9L4CS)" \
+LOADFAST_NOTARY_ENV_FILE=/path/to/.env.asc \
+bash ./loadfast/scripts/bundle-macos.sh
+```
+
+The script signs `LoadFastUI` first, then the app bundle (hardened runtime,
+`--timestamp`, entitlements in `loadfast/src/res/macos/loadfast.entitlements`),
+builds the DMG from the signed app, signs the DMG, notarizes it with
+`notarytool --wait` and staples the ticket.
 
 #### Packaging Notes (Lessons Learned)
 

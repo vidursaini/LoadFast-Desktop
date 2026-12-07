@@ -34,10 +34,12 @@
 	<key>CFBundleLongVersionString</key>
 	<string>VERSION</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright 2024-2025 Vidur Saini</string>
+	<string>Copyright 2024-2026 Vidur Saini</string>
 	<key>LSRequiresCarbon</key>
 	<true/>
 	<key>LSUIElement</key>
 	<string>1</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>LoadFast uses System Events to bring its search window to the front and to work around Secure Input.</string>
 </dict>
 </plist>
