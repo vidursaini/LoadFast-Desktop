@@ -1,3 +1,5 @@
+> **This repo has moved to [vidursaini/LoadFast](https://github.com/vidursaini/LoadFast).** It is archived and kept only so old links keep working.
+
 ![LoadFast](images/logo_extended.png)
 
 
